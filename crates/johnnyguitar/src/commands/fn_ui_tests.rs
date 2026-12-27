@@ -15,6 +15,7 @@ fn the_opcodes_are_their_slots() {
         name(SET_CUSTOM_REPUTATION_CHANGE_ICON),
         "SetCustomReputationChangeIcon"
     );
+    assert_eq!(name(GET_CUSTOM_MAP_MARKER), "GetCustomMapMarker");
 }
 
 /// A reference whose base is `base`, with `ExtraMapMarker` (its presence bit) or without.
@@ -139,4 +140,32 @@ fn a_reputation_takes_its_tiers_icon() {
     let (_, result) = call(&mut e, op, &[r(1), int(4), s(b"")]);
     assert_eq!(result, 1.0);
     assert_eq!(very_happy(&mut e, reputation), None);
+}
+
+/// GetCustomMapMarker: the player's custom map marker: the reference's form id (`0077A400` on the
+/// player, `*011DEA3C`), in the result's low word; none for no marker, no player.
+#[test]
+fn the_custom_map_marker_is_the_players_marker() {
+    let (mut e, _) = engine(true);
+    if !e.mem.is_mapped(0x011d_e000) {
+        e.map(0x011d_e000, 0x1000);
+    }
+    let cls = class(&mut e, false, false);
+    let player = form(&mut e, cls, 0x14, 0x0014_0001);
+    let marker = form(&mut e, cls, 0x27, 0x0027_0abc);
+    let answer = Rc::new(RefCell::new(marker));
+    let a = answer.clone();
+    e.register_double(PLAYER_MARKER, move |_, _| a.borrow().into_ret());
+    e.mem.set_u32(PLAYER, player);
+    let (ok, result) = call(&mut e, GET_CUSTOM_MAP_MARKER, &[]);
+    assert_eq!(ok, 1);
+    assert_eq!(result.to_bits() as u32, 0x0027_0abc);
+
+    *answer.borrow_mut() = 0;
+    let (_, result) = call(&mut e, GET_CUSTOM_MAP_MARKER, &[]);
+    assert_eq!(result.to_bits() as u32, 0);
+
+    e.mem.set_u32(PLAYER, 0);
+    let (_, result) = call(&mut e, GET_CUSTOM_MAP_MARKER, &[]);
+    assert_eq!(result.to_bits() as u32, 0);
 }
