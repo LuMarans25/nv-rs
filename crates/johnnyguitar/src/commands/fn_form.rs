@@ -2,7 +2,8 @@
 //! first-person objects (`SetWeapon1stPersonModel`) and world model (`SetWeaponWorldModelPath`), a
 //! form's equip type (`SetEquipType`), an armor model's texture swaps (`ClearArmorAltTexture`), an
 //! interior cell's lighting (`SetInteriorLightingTraitNumeric`) and an effect shader's data
-//! (`SetEffectShaderTraitNumeric`).
+//! (`SetEffectShaderTraitNumeric`), and an effect setting's base actor value and archetype
+//! (`GetBaseEffectAV`, `GetBaseEffectArchetype`).
 
 use super::{console_echo, Handlers};
 use engine_core::prelude::*;
@@ -19,9 +20,13 @@ pub static COMMANDS: Handlers = &[
     (SET_WEAPON_WORLD_MODEL_PATH, set_weapon_world_model_path, None),
     (SET_EFFECT_SHADER_TRAIT_NUMERIC, set_effect_shader_trait_numeric, None),
     (CLEAR_ARMOR_ALT_TEXTURE, clear_armor_alt_texture, None),
+    (GET_BASE_EFFECT_AV, get_base_effect_av, None),
+    (GET_BASE_EFFECT_ARCHETYPE, get_base_effect_archetype, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
+pub(crate) const GET_BASE_EFFECT_AV: u32 = 0x3103;
+pub(crate) const GET_BASE_EFFECT_ARCHETYPE: u32 = 0x3104;
 pub(crate) const SET_INTERIOR_LIGHTING_TRAIT_NUMERIC: u32 = 0x310c;
 pub(crate) const SET_WEAPON_1ST_PERSON_MODEL: u32 = 0x311f;
 pub(crate) const SET_EQUIP_TYPE: u32 = 0x313e;
@@ -33,6 +38,7 @@ pub(crate) const CLEAR_ARMOR_ALT_TEXTURE: u32 = 0x31dc;
 
 /// The classes' vtables JohnnyGuitar's `IS_TYPE` compares the form's first word with
 /// (`kVtbl_*`, `nvse/GameForms.h` (JohnnyGuitar NVSE); each named so by its RTTI in the exe).
+pub(crate) const VTBL_EFFECT_SETTING: u32 = 0x0101_2834;
 pub(crate) const VTBL_WEAPON: u32 = 0x0102_c51c;
 pub(crate) const VTBL_STATIC: u32 = 0x0102_ba2c;
 pub(crate) const VTBL_ARMOR: u32 = 0x0102_a62c;
@@ -402,6 +408,49 @@ fn set_effect_shader_trait_numeric(e: &mut Engine, w: &[u32]) -> Ret {
         _ => e.mem.set_f32(field, value),
     }
     a.set_result(e, 1.0);
+    handled(true)
+}
+
+// ---- base effects ----
+
+/// `EffectSetting::archtype` (+0x98) and `actorVal` (+0x9C), each a byte (JohnnyGuitar NVSE's
+/// `GameForms.h`; the exe's `eArchetype` word starts at +0x98, its low byte the archtype).
+const EFFECT_ARCHTYPE: u32 = 0x98;
+const EFFECT_ACTOR_VAL: u32 = 0x9c;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
+// Cmd_GetBaseEffectAV_Execute.
+/// The effect setting's base actor value (+0x9C, as a byte), or -1: the form is not an effect
+/// setting, its archetype (+0x98) is not the value modifier's (0), or its actor value is 0.
+fn get_base_effect_av(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, -1.0);
+    let read = Read::of(e, &a);
+    let effect = read.form(0);
+    if read.ok
+        && effect != 0
+        && is_type(e, effect, VTBL_EFFECT_SETTING)
+        && e.mem.u8(effect + EFFECT_ARCHTYPE) == 0
+    {
+        let actor_val = e.mem.u8(effect + EFFECT_ACTOR_VAL);
+        if actor_val != 0 {
+            a.set_result(e, f64::from(actor_val));
+        }
+    }
+    handled(true)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
+// Cmd_GetBaseEffectArchetype_Execute.
+/// The effect setting's archetype (+0x98, as a byte), or -1 when the form is not one.
+fn get_base_effect_archetype(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, -1.0);
+    let read = Read::of(e, &a);
+    let effect = read.form(0);
+    if read.ok && effect != 0 && is_type(e, effect, VTBL_EFFECT_SETTING) {
+        a.set_result(e, f64::from(e.mem.u8(effect + EFFECT_ARCHTYPE)));
+    }
     handled(true)
 }
 

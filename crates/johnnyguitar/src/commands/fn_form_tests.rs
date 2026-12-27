@@ -28,11 +28,14 @@ const CELL: u8 = 0x39;
 const REFR: u8 = 0x3a;
 const EFSH: u8 = 0x4f;
 const DEBR: u8 = 0x52;
+const ESCE: u8 = 0x10;
 
 /// Each opcode is its `fn_form` slot's.
 #[test]
 fn the_opcodes_are_their_slots() {
     for (opcode, name) in [
+        (GET_BASE_EFFECT_AV, "GetBaseEffectAV"),
+        (GET_BASE_EFFECT_ARCHETYPE, "GetBaseEffectArchetype"),
         (
             SET_INTERIOR_LIGHTING_TRAIT_NUMERIC,
             "SetInteriorLightingTraitNumeric",
@@ -416,4 +419,40 @@ fn effect_shader_traits_by_kind() {
     script_ref(&mut e, 1, stat);
     assert_eq!(set(&mut e, 5, 9.0), 0.0);
     assert_eq!(e.mem.f32(shader + 0x18 + 4 * 5), 2.5);
+}
+
+/// GetBaseEffectAV / GetBaseEffectArchetype: the effect setting's bytes at +0x98 (archetype) and
+/// +0x9C (actor value); the actor value only when the archetype is 0 and the value is not 0, else
+/// -1; not an effect setting, -1 for both.
+#[test]
+fn base_effect_bytes_by_their_kinds() {
+    let mut e = engine(true);
+    let effect = new_form(&mut e, 0xb0, VTBL_EFFECT_SETTING, ESCE);
+    script_ref(&mut e, 1, effect);
+
+    // Archetype 0, actor value 12: both answer their byte; the bytes are read alone (padding above
+    // each is not: high bytes 0x123456 / 0x9abcdef).
+    e.mem.set_u32(effect + 0x98, 0x0012_3400);
+    e.mem.set_u32(effect + 0x9c, (0x09ab_cdef & !0xff) | 12);
+    assert_eq!(call(&mut e, GET_BASE_EFFECT_AV, &[form(1)]).1, 12.0);
+    assert_eq!(
+        call(&mut e, GET_BASE_EFFECT_ARCHETYPE, &[form(1)]).1,
+        0.0,
+        "archetype byte 0, not the padded word"
+    );
+
+    // Archetype 1: the actor value withholds (-1), the archetype answers.
+    e.mem.set_u32(effect + 0x98, 1);
+    assert_eq!(call(&mut e, GET_BASE_EFFECT_AV, &[form(1)]).1, -1.0);
+    assert_eq!(call(&mut e, GET_BASE_EFFECT_ARCHETYPE, &[form(1)]).1, 1.0);
+
+    // Archetype 0, actor value 0: -1 (JohnnyGuitar's truthiness test).
+    e.mem.set_u32(effect + 0x9c, 0);
+    assert_eq!(call(&mut e, GET_BASE_EFFECT_AV, &[form(1)]).1, -1.0);
+
+    // Not an effect setting: -1 for both.
+    let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
+    script_ref(&mut e, 2, weapon);
+    assert_eq!(call(&mut e, GET_BASE_EFFECT_AV, &[form(2)]).1, -1.0);
+    assert_eq!(call(&mut e, GET_BASE_EFFECT_ARCHETYPE, &[form(2)]).1, -1.0);
 }
