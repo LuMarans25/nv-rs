@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::systems::test_forms::*;
-use crate::test_support::{call, line, num, RESULT};
+use crate::test_support::{call, int, line, num, RESULT, SCRIPT};
+use disabled_saves::{ALL, NORMAL};
 use npc_accuracy::{ACTOR_BASE, ACTOR_REF, COMBAT_STYLE, FACTION};
 
 /// The opcode is its slot's command.
@@ -65,4 +66,49 @@ fn without_a_form_the_calling_actor_takes_it() {
         assert_eq!(npc_accuracy::get(&e, ACTOR_REF, 0x0010_0003), Some(kept));
         assert_eq!(e.mem.f64(RESULT), 0.0);
     }
+}
+
+/// The opcode is its slot's command.
+#[test]
+fn toggle_disable_saves_opcode_is_its_slot() {
+    let slot = crate::table::slot(TOGGLE_DISABLE_SAVES).unwrap();
+    assert_eq!(slot.name, "ToggleDisableSaves");
+}
+
+/// The calling script's mod (index 2) blocks all five save types by default, the flags of its
+/// choice when given, and stops blocking when disabled; the result 1.
+#[test]
+fn a_mod_toggles_its_save_block() {
+    let (mut e, _) = engine(true);
+    e.mem.set_u32(SCRIPT + 0xc, 0x0200_0000);
+    let (_, result) = call(&mut e, TOGGLE_DISABLE_SAVES, &[int(1)]);
+    assert_eq!(result, 1.0);
+    assert_eq!(disabled_saves::get(&e, 2), Some(ALL));
+    let (_, result) = call(&mut e, TOGGLE_DISABLE_SAVES, &[int(1), int(NORMAL as i32)]);
+    assert_eq!(result, 1.0);
+    assert_eq!(disabled_saves::get(&e, 2), Some(NORMAL));
+    let (_, result) = call(&mut e, TOGGLE_DISABLE_SAVES, &[int(0)]);
+    assert_eq!(result, 1.0);
+    assert_eq!(disabled_saves::get(&e, 2), None);
+    assert!(!disabled_saves::blocked(&e, ALL));
+}
+
+/// No arguments: blocking on, with all five types (JohnnyGuitar's defaults).
+#[test]
+fn without_arguments_the_mod_blocks_all_types() {
+    let (mut e, _) = engine(true);
+    e.mem.set_u32(SCRIPT + 0xc, 0x0300_0000);
+    let (_, result) = call(&mut e, TOGGLE_DISABLE_SAVES, &[]);
+    assert_eq!(result, 1.0);
+    assert_eq!(disabled_saves::get(&e, 3), Some(ALL));
+}
+
+/// The console's and text-run scripts (mod index `0xFF`): nothing toggled, the result 0.
+#[test]
+fn a_console_script_blocks_nothing() {
+    let (mut e, _) = engine(true);
+    e.mem.set_u32(SCRIPT + 0xc, 0xff00_0000);
+    let (_, result) = call(&mut e, TOGGLE_DISABLE_SAVES, &[int(1)]);
+    assert_eq!(result, 0.0);
+    assert_eq!(disabled_saves::get(&e, 0xff), None);
 }

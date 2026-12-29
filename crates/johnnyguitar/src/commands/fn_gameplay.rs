@@ -1,9 +1,10 @@
 //! `JG/functions/fn_gameplay.cpp` (JohnnyGuitar NVSE 5.28), the gameplay setters built so far: an
 //! extra accuracy multiplier for an actor, an actor base, a combat style or a faction
-//! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]).
+//! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]) and the per-mod save
+//! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]).
 
 use super::Handlers;
-use crate::systems::npc_accuracy;
+use crate::systems::{disabled_saves, npc_accuracy};
 use engine_core::prelude::*;
 use nvse::commands::Read;
 use nvse::{handled, CommandArgs};
@@ -11,10 +12,12 @@ use nvse::{handled, CommandArgs};
 #[rustfmt::skip]
 pub static COMMANDS: Handlers = &[
     (SET_EXTRA_ACCURACY_PENALTY_MULT, set_extra_accuracy_penalty_mult, None),
+    (TOGGLE_DISABLE_SAVES, toggle_disable_saves, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
 pub(crate) const SET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x320f;
+pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
 
 /// The form types (`TESForm +4`) the command sorts a form by: `TESNPC`, `TESCreature`,
 /// `TESCombatStyle`, `TESFaction`.
@@ -52,6 +55,29 @@ fn set_extra_accuracy_penalty_mult(e: &mut Engine, w: &[u32]) -> Ret {
     } else if a.this_obj != 0 {
         let id = crate::systems::form_id(e, a.this_obj);
         npc_accuracy::set(e, npc_accuracy::ACTOR_REF, id, multiplier);
+    }
+    handled(true)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_ToggleDisableSaves_Execute.
+/// The calling script's mod blocks the save types (all five by default) when the flag is above
+/// 0, and stops blocking at 0 or below; the result 1. The console's and text-run scripts (mod
+/// index `0xFF`) block nothing, the result 0. JohnnyGuitar keys the block by the script's
+/// compile index, which here is its mod index ([`disabled_saves::SCRIPT_MOD_INDEX`]).
+fn toggle_disable_saves(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    let disable = read.int(0, 1) as i32 > 0;
+    let flags = read.int(1, disabled_saves::ALL);
+    if !read.ok || a.script == 0 {
+        return handled(true);
+    }
+    let index = e.mem.u32(a.script + disabled_saves::SCRIPT_MOD_INDEX) >> 24;
+    if index < 0xff {
+        disabled_saves::toggle(e, index as u8, disable, flags);
+        a.set_result(e, 1.0);
     }
     handled(true)
 }

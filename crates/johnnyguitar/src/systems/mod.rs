@@ -15,6 +15,7 @@
 //! locked; the map keeps JohnnyGuitar's copies and frees them as it does.
 
 pub mod dialogue_override;
+pub mod disabled_saves;
 pub mod marker_icons;
 pub mod npc_accuracy;
 pub mod reputation_icons;
@@ -33,6 +34,7 @@ pub fn install(e: &mut Engine) {
     reputation_icons::install(e);
     npc_accuracy::install(e);
     dialogue_override::install(e);
+    disabled_saves::install(e);
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/JohnnyGuitarNVSE.cpp: MessageHandler's
