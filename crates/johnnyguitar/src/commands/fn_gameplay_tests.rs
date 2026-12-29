@@ -112,3 +112,139 @@ fn a_console_script_blocks_nothing() {
     assert_eq!(result, 0.0);
     assert_eq!(disabled_saves::get(&e, 0xff), None);
 }
+
+/// The opcode is its slot's command.
+#[test]
+fn is_crime_or_enemy_opcode_is_its_slot() {
+    let slot = crate::table::slot(IS_CRIME_OR_ENEMY).unwrap();
+    assert_eq!(slot.name, "IsCrimeOrEnemy");
+}
+
+/// [`engine`] with the player's global mapped and set, and the stealing test (`00579690`)
+/// answered from the reference's byte at `+0x18F` (the test's thief flag); returns the engine
+/// and the player.
+fn crime_engine() -> (Engine, u32) {
+    let (mut e, _) = engine(true);
+    if !e.mem.is_mapped(0x011d_e000) {
+        e.map(0x011d_e000, 0x1000);
+    }
+    e.register(0x0057_9690, |e, w| {
+        u32::from(e.mem.u8(w[0] + 0x18f) != 0).into_ret()
+    });
+    let vtable = class(&mut e, true, true);
+    let player = e.mem.alloc(0xe00);
+    e.mem.set_u32(player, vtable);
+    e.mem.set_u32(PLAYER, player);
+    (e, player)
+}
+
+/// An actor reference (type `0x3B`) of `vtable`, roomy enough for its combat fields.
+fn actor(e: &mut Engine, vtable: u32, id: u32) -> u32 {
+    let actor = e.mem.alloc(0x200);
+    e.mem.set_u32(actor, vtable);
+    e.mem.set_u8(actor + 4, 0x3b);
+    e.mem.set_u32(actor + 0xc, id);
+    actor
+}
+
+/// `IsCrimeOrEnemy` with `this` as the calling reference; the result.
+fn crime_or_enemy(e: &mut Engine, this: u32) -> f64 {
+    let mut words = line(e, IS_CRIME_OR_ENEMY, &[]);
+    words[2] = this;
+    let record = nvse::table::record_of(e, IS_CRIME_OR_ENEMY);
+    let execute = e.mem.u32(record + 0x18);
+    e.call(execute, &words);
+    e.mem.f64(RESULT)
+}
+
+/// A combat-target array of `targets` (the actor's `+0x12C`).
+fn combat_targets(e: &mut Engine, targets: &[u32]) -> u32 {
+    let array = e.mem.alloc(0x10);
+    let buffer = e.mem.alloc((4 * targets.len().max(1)) as u32);
+    for (i, &target) in targets.iter().enumerate() {
+        e.mem.set_u32(buffer + 4 * i as u32, target);
+    }
+    e.mem.set_u32(array + 0x04, buffer);
+    e.mem.set_u32(array + 0x08, targets.len() as u32);
+    array
+}
+
+/// A compass entry: `target` at `+0`, its hostility at `+4`.
+fn compass_entry(e: &mut Engine, target: u32, hostile: bool) -> u32 {
+    let entry = e.mem.alloc(8);
+    e.mem.set_u32(entry, target);
+    e.mem.set_u8(entry + 4, u8::from(hostile));
+    entry
+}
+
+/// The thief that is no teammate: a crime (the result 1), and a non-actor reference too.
+#[test]
+fn a_thief_that_is_no_teammate_is_a_crime() {
+    let (mut e, _) = crime_engine();
+    let vtable = class(&mut e, true, true);
+    let thief = actor(&mut e, vtable, 0x0010_0001);
+    e.mem.set_u8(thief + 0x18f, 1);
+    assert_eq!(crime_or_enemy(&mut e, thief), 1.0);
+    let other_vtable = class(&mut e, true, false);
+    let non_actor = actor(&mut e, other_vtable, 0x0010_0002);
+    e.mem.set_u8(non_actor + 0x18f, 1);
+    assert_eq!(crime_or_enemy(&mut e, non_actor), 1.0);
+}
+
+/// The thief that is the player's teammate: no crime unless it is a target — in combat with the
+/// player among its targets, a crime (the result 1).
+#[test]
+fn a_teammate_thief_is_no_enemy_unless_a_target() {
+    let (mut e, player) = crime_engine();
+    let vtable = class(&mut e, true, true);
+    let teammate = actor(&mut e, vtable, 0x0010_0001);
+    e.mem.set_u8(teammate + 0x18f, 1);
+    e.mem.set_u8(teammate + IS_TEAMMATE, 1);
+    assert_eq!(crime_or_enemy(&mut e, teammate), 0.0);
+    e.mem.set_u8(teammate + IN_COMBAT, 1);
+    let targets = combat_targets(&mut e, &[player]);
+    e.mem.set_u32(teammate + COMBAT_TARGETS, targets);
+    assert_eq!(crime_or_enemy(&mut e, teammate), 1.0);
+}
+
+/// The combat targets count only in combat, and only the player among them: not in combat or
+/// another actor among the targets, no crime (the result 0).
+#[test]
+fn combat_targets_count_only_in_combat() {
+    let (mut e, player) = crime_engine();
+    let vtable = class(&mut e, true, true);
+    let other = actor(&mut e, vtable, 0x0010_0002);
+    let actor_ref = actor(&mut e, vtable, 0x0010_0001);
+    let targets = combat_targets(&mut e, &[player]);
+    e.mem.set_u32(actor_ref + COMBAT_TARGETS, targets);
+    assert_eq!(crime_or_enemy(&mut e, actor_ref), 0.0);
+    e.mem.set_u8(actor_ref + IN_COMBAT, 1);
+    assert_eq!(crime_or_enemy(&mut e, actor_ref), 1.0);
+    let others = combat_targets(&mut e, &[other]);
+    e.mem.set_u32(actor_ref + COMBAT_TARGETS, others);
+    assert_eq!(crime_or_enemy(&mut e, actor_ref), 0.0);
+}
+
+/// The hostile compass target: the actor stands hostile on the player's compass (the result 1);
+/// not hostile, or another actor, no crime.
+#[test]
+fn a_hostile_compass_target_is_an_enemy() {
+    let (mut e, player) = crime_engine();
+    let vtable = class(&mut e, true, true);
+    let actor_ref = actor(&mut e, vtable, 0x0010_0001);
+    let other = actor(&mut e, vtable, 0x0010_0002);
+    let hostile = compass_entry(&mut e, actor_ref, true);
+    let quiet = compass_entry(&mut e, other, false);
+    let entries = list(&mut e, &[hostile, quiet]);
+    e.mem.set_u32(player + COMPASS_TARGETS, entries);
+    assert_eq!(crime_or_enemy(&mut e, actor_ref), 1.0);
+    assert_eq!(crime_or_enemy(&mut e, other), 0.0);
+    assert_eq!(crime_or_enemy(&mut e, player), 0.0);
+}
+
+/// No reference (the console's or a form-less call): the result 0, nothing read.
+#[test]
+fn without_a_reference_nothing_is_a_crime() {
+    let (mut e, _) = crime_engine();
+    assert_eq!(crime_or_enemy(&mut e, 0), 0.0);
+}

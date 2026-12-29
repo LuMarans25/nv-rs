@@ -1,9 +1,10 @@
 //! `JG/functions/fn_gameplay.cpp` (JohnnyGuitar NVSE 5.28), the gameplay setters built so far: an
 //! extra accuracy multiplier for an actor, an actor base, a combat style or a faction
 //! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]) and the per-mod save
-//! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]).
+//! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]) and the crime-or-enemy
+//! test of a reference (`IsCrimeOrEnemy`).
 
-use super::Handlers;
+use super::{console_echo, Handlers};
 use crate::systems::{disabled_saves, npc_accuracy};
 use engine_core::prelude::*;
 use nvse::commands::Read;
@@ -13,11 +14,13 @@ use nvse::{handled, CommandArgs};
 pub static COMMANDS: Handlers = &[
     (SET_EXTRA_ACCURACY_PENALTY_MULT, set_extra_accuracy_penalty_mult, None),
     (TOGGLE_DISABLE_SAVES, toggle_disable_saves, None),
+    (IS_CRIME_OR_ENEMY, is_crime_or_enemy, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
 pub(crate) const SET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x320f;
 pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
+pub(crate) const IS_CRIME_OR_ENEMY: u32 = 0x31a5;
 
 /// The form types (`TESForm +4`) the command sorts a form by: `TESNPC`, `TESCreature`,
 /// `TESCombatStyle`, `TESFaction`.
@@ -80,6 +83,92 @@ fn toggle_disable_saves(e: &mut Engine, w: &[u32]) -> Ret {
         a.set_result(e, 1.0);
     }
     handled(true)
+}
+
+// The addresses and offsets `Cmd_IsCrimeOrEnemy_Execute` reads (JohnnyGuitar's class headers and
+// the exe, checked in FalloutNV.exe 1.4.0.525 and in the 5.28 DLL's own code).
+/// `PlayerCharacter::GetSingleton` (`*011DEA3C`).
+const PLAYER: u32 = 0x011d_ea3c;
+/// The stealing test, `ThisCall<bool>(0x579690, thisObj)`.
+const IS_STEALING: u32 = 0x0057_9690;
+/// `TESObjectREFR::IsActor` (vtable `+0x100`).
+const IS_ACTOR_SLOT: u32 = 0x100;
+/// `Actor::isTeammate`.
+const IS_TEAMMATE: u32 = 0x18d;
+/// `Actor::isInCombat`.
+const IN_COMBAT: u32 = 0x104;
+/// `Actor::combatTargets` (JohnnyGuitar's name for the actor's `+0x12C`, a `BSSimpleArray` of
+/// actors: its buffer at `+0x04`, its size at `+0x08`).
+const COMBAT_TARGETS: u32 = 0x12c;
+/// `PlayerCharacter::compassTargets` (the player's `+0xD48`, a `BSSimpleList` whose entries hold
+/// the target at `+0` and its hostility at `+4`).
+const COMPASS_TARGETS: u32 = 0xd48;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_IsCrimeOrEnemy_Execute.
+/// Whether the calling reference is a crime or an enemy of the player: the stealing test
+/// (`00579690`) answers true and the reference is no actor or no teammate of the player, or the
+/// reference is an actor the player fights (`IsCombatTarget`) or stands hostile on the player's
+/// compass (`IsHostileCompassTarget`); the result 1, and 0 otherwise, echoed
+/// `IsCrimeOrEnemy >> %.f` in the console. A referenceless call answers 0 (JohnnyGuitar would
+/// read through a null pointer).
+fn is_crime_or_enemy(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let result = if a.this_obj != 0 {
+        let player = e.mem.u32(PLAYER);
+        let stealing = e.call(IS_STEALING, &args![a.this_obj]).bool();
+        let is_actor = e.vcall(a.this_obj, IS_ACTOR_SLOT, &[]).bool();
+        let crime_or_enemy = (stealing && (!is_actor || e.mem.u8(a.this_obj + IS_TEAMMATE) == 0))
+            || (is_actor
+                && (combat_target(e, a.this_obj, player)
+                    || hostile_compass_target(e, a.this_obj, player)));
+        f64::from(crime_or_enemy)
+    } else {
+        0.0
+    };
+    a.set_result(e, result);
+    console_echo(e, "IsCrimeOrEnemy >> %.f", &args![result]);
+    handled(true)
+}
+
+/// `IsCombatTarget` (JohnnyGuitar's helper): the source is in combat and one of its combat
+/// targets is `to_search`.
+fn combat_target(e: &mut Engine, source: u32, to_search: u32) -> bool {
+    if e.mem.u8(source + IN_COMBAT) == 0 {
+        return false;
+    }
+    let targets = e.mem.u32(source + COMBAT_TARGETS);
+    if targets == 0 {
+        return false;
+    }
+    let mut buffer = e.mem.u32(targets + 0x04);
+    let mut count = e.mem.u32(targets + 0x08);
+    if buffer == 0 {
+        return false;
+    }
+    while count != 0 {
+        if e.mem.u32(buffer) == to_search {
+            return true;
+        }
+        buffer += 4;
+        count -= 1;
+    }
+    false
+}
+
+/// `IsHostileCompassTarget` (JohnnyGuitar's helper): `to_search` stands hostile among the
+/// player's compass targets.
+fn hostile_compass_target(e: &mut Engine, to_search: u32, player: u32) -> bool {
+    let mut node = e.mem.u32(player + COMPASS_TARGETS);
+    while node != 0 {
+        let entry = e.mem.u32(node);
+        if entry != 0 && e.mem.u8(entry + 4) != 0 && e.mem.u32(entry) == to_search {
+            return true;
+        }
+        node = e.mem.u32(node + 4);
+    }
+    false
 }
 
 #[cfg(test)]
