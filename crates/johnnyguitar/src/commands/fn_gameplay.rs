@@ -1,8 +1,8 @@
 //! `JG/functions/fn_gameplay.cpp` (JohnnyGuitar NVSE 5.28), the gameplay setters built so far: an
 //! extra accuracy multiplier for an actor, an actor base, a combat style or a faction
 //! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]) and the per-mod save
-//! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]) and the crime-or-enemy
-//! test of a reference (`IsCrimeOrEnemy`).
+//! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]), the crime-or-enemy
+//! test of a reference (`IsCrimeOrEnemy`) and the stealing alarm of a container (`SendStealingAlarm`).
 
 use super::{console_echo, Handlers};
 use crate::systems::{disabled_saves, npc_accuracy};
@@ -15,12 +15,14 @@ pub static COMMANDS: Handlers = &[
     (SET_EXTRA_ACCURACY_PENALTY_MULT, set_extra_accuracy_penalty_mult, None),
     (TOGGLE_DISABLE_SAVES, toggle_disable_saves, None),
     (IS_CRIME_OR_ENEMY, is_crime_or_enemy, None),
+    (SEND_STEALING_ALARM, send_stealing_alarm, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
 pub(crate) const SET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x320f;
 pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
 pub(crate) const IS_CRIME_OR_ENEMY: u32 = 0x31a5;
+pub(crate) const SEND_STEALING_ALARM: u32 = 0x3199;
 
 /// The form types (`TESForm +4`) the command sorts a form by: `TESNPC`, `TESCreature`,
 /// `TESCombatStyle`, `TESFaction`.
@@ -169,6 +171,108 @@ fn hostile_compass_target(e: &mut Engine, to_search: u32, player: u32) -> bool {
         node = e.mem.u32(node + 4);
     }
     false
+}
+
+// The addresses and offsets `Cmd_SendStealingAlarm_Execute` reads (JohnnyGuitar's class headers
+// and the exe; the extra-data offsets as the engine's translations of the Xbox PDB have them).
+/// `TESObjectREFR::GetOwner` (thiscall on the reference).
+const GET_OWNER: u32 = 0x0056_7790;
+/// `Actor::StealAlarm` (thiscall: the actor, the container, two null words, 1, the owner).
+const ACTOR_STEAL_ALARM: u32 = 0x008b_fa40;
+/// `BaseExtraList::GetExtraData` (thiscall: the list, the extra data's type).
+const EXTRA_GET_BY_TYPE: u32 = 0x0041_0220;
+/// The reference's embedded `ExtraDataList` (as `npc_accuracy` reads it).
+const REFR_EXTRA: u32 = 0x44;
+/// The extra data types: `ExtraContainerChanges`, `ExtraOwnership`.
+const EXTRA_CONTAINER_CHANGES: u32 = 0x15;
+const EXTRA_OWNERSHIP: u32 = 0x21;
+/// `ExtraContainerChanges::pChanges` (the `InventoryChanges`).
+const CHANGES_PCHANGES: u32 = 0x0c;
+/// `InventoryChanges::pListofChanges` (the `ItemChange`s).
+const INV_CHANGES_PITEMS: u32 = 0x00;
+/// `ItemChange::pExtraObjectList` (JohnnyGuitar's `pExtraLists`) and `pContainerObj` (its
+/// `pObject`).
+const ITEM_PEXTRA_LISTS: u32 = 0x00;
+const ITEM_POBJECT: u32 = 0x08;
+/// `ExtraOwnership::pOwner`.
+const OWNERSHIP_POPWER: u32 = 0x0c;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_SendStealingAlarm_Execute.
+/// The calling actor raises the stealing alarm on `container` (the result 1). Without the check
+/// flag the alarm goes to the container's owner (null included); with it, JohnnyGuitar walks the
+/// actor's `ExtraContainerChanges` and alarms only when one of its items carries an
+/// `ExtraOwnership` of the container's owner (no owner of the container: nothing, the result 0;
+/// no matching item either). A non-actor reference, no container or a failed read: the result 0.
+fn send_stealing_alarm(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    if a.this_obj == 0 || !e.vcall(a.this_obj, IS_ACTOR_SLOT, &[]).bool() {
+        return handled(true);
+    }
+    let read = Read::of(e, &a);
+    let container = read.form(0);
+    let check_items = read.int(1, 0);
+    if !read.ok || container == 0 {
+        return handled(true);
+    }
+    let owner = e.call(GET_OWNER, &args![container]).u32();
+    if check_items == 0 {
+        e.call(
+            ACTOR_STEAL_ALARM,
+            &args![a.this_obj, container, 0, 0, 1, owner],
+        );
+        a.set_result(e, 1.0);
+        return handled(true);
+    }
+    if owner == 0 {
+        return handled(true);
+    }
+    let owner_id = crate::systems::form_id(e, owner);
+    let changes = e
+        .call(
+            EXTRA_GET_BY_TYPE,
+            &args![a.this_obj + REFR_EXTRA, EXTRA_CONTAINER_CHANGES],
+        )
+        .u32();
+    if changes == 0 {
+        return handled(true);
+    }
+    let inv_changes = e.mem.u32(changes + CHANGES_PCHANGES);
+    if inv_changes == 0 {
+        return handled(true);
+    }
+    for entry in crate::systems::list_items(e, e.mem.u32(inv_changes + INV_CHANGES_PITEMS)) {
+        if entry == 0 {
+            continue;
+        }
+        let extra_lists = e.mem.u32(entry + ITEM_PEXTRA_LISTS);
+        let object = e.mem.u32(entry + ITEM_POBJECT);
+        if extra_lists == 0 || object == 0 {
+            continue;
+        }
+        for xdl in crate::systems::list_items(e, extra_lists) {
+            if xdl == 0 {
+                continue;
+            }
+            let own = e
+                .call(EXTRA_GET_BY_TYPE, &args![xdl, EXTRA_OWNERSHIP])
+                .u32();
+            if own == 0 {
+                continue;
+            }
+            let powner = e.mem.u32(own + OWNERSHIP_POPWER);
+            if powner != 0 && crate::systems::form_id(e, powner) == owner_id {
+                e.call(
+                    ACTOR_STEAL_ALARM,
+                    &args![a.this_obj, container, 0, 0, 1, owner],
+                );
+                a.set_result(e, 1.0);
+                return handled(true);
+            }
+        }
+    }
+    handled(true)
 }
 
 #[cfg(test)]

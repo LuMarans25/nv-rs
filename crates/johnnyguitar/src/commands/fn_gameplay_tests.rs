@@ -1,5 +1,8 @@
 //! Tests of `fn_gameplay`'s commands, called through their records.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::*;
 use crate::systems::test_forms::*;
 use crate::test_support::{call, int, line, num, RESULT, SCRIPT};
@@ -247,4 +250,140 @@ fn a_hostile_compass_target_is_an_enemy() {
 fn without_a_reference_nothing_is_a_crime() {
     let (mut e, _) = crime_engine();
     assert_eq!(crime_or_enemy(&mut e, 0), 0.0);
+}
+
+/// [`engine`] with an actor reference as the caller, the stealing alarm (`008bfa40`) recorded
+/// (its six words); returns the engine, the caller and the recorded calls.
+fn alarm_engine() -> (Engine, u32, Rc<RefCell<Vec<u32>>>) {
+    let (mut e, _) = engine(true);
+    let vtable = class(&mut e, true, true);
+    let caller = e.mem.alloc(0x100);
+    e.mem.set_u32(caller, vtable);
+    e.mem.set_u8(caller + 4, 0x3b);
+    e.mem.set_u32(caller + 0xc, 0x0010_0000);
+    let alarms = Rc::new(RefCell::new(Vec::new()));
+    let record = alarms.clone();
+    e.register_double(ACTOR_STEAL_ALARM, move |_, w| {
+        record.borrow_mut().extend_from_slice(w);
+        0u32.into_ret()
+    });
+    (e, caller, alarms)
+}
+
+/// `SendStealingAlarm` with `this` as the calling reference; the result.
+fn stealing(e: &mut Engine, this: u32, args: &[Vec<u8>]) -> f64 {
+    let mut words = line(e, SEND_STEALING_ALARM, args);
+    words[2] = this;
+    let record = nvse::table::record_of(e, SEND_STEALING_ALARM);
+    let execute = e.mem.u32(record + 0x18);
+    e.call(execute, &words);
+    e.mem.f64(RESULT)
+}
+
+/// The opcode is its slot's command.
+#[test]
+fn send_stealing_alarm_opcode_is_its_slot() {
+    let slot = crate::table::slot(SEND_STEALING_ALARM).unwrap();
+    assert_eq!(slot.name, "SendStealingAlarm");
+}
+
+/// Only an actor with a container read: no reference, a non-actor caller or no container leave the
+/// result 0 and raise no alarm; with the check flag and no owner of the container, nothing too.
+#[test]
+fn only_an_actor_with_a_container_alarms() {
+    let (mut e, caller, alarms) = alarm_engine();
+    let vtable = class(&mut e, false, false);
+    let container = form(&mut e, vtable, 0x3a, 0x0010_0002);
+    refs(&mut e, &[container]);
+    let owner_at = Rc::new(RefCell::new(0u32));
+    let at = owner_at.clone();
+    e.register_double(GET_OWNER, move |_, _| at.borrow().into_ret());
+    // No reference.
+    assert_eq!(stealing(&mut e, 0, &[r(1)]), 0.0);
+    // A non-actor caller.
+    let non_actor = e.mem.alloc(0x100);
+    e.mem.set_u32(non_actor, vtable);
+    assert_eq!(stealing(&mut e, non_actor, &[r(1)]), 0.0);
+    // No container.
+    assert_eq!(stealing(&mut e, caller, &[]), 0.0);
+    // The check flag with no owner of the container: JohnnyGuitar returns before the walk.
+    assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 0.0);
+    assert!(alarms.borrow().is_empty());
+}
+
+/// Without the check flag the alarm goes to the container's owner, null included (the result 1).
+#[test]
+fn without_the_check_flag_the_alarm_goes_to_the_owner() {
+    let (mut e, caller, alarms) = alarm_engine();
+    let vtable = class(&mut e, false, false);
+    let container = form(&mut e, vtable, 0x3a, 0x0010_0002);
+    refs(&mut e, &[container]);
+    let owner = Rc::new(RefCell::new(0u32));
+    let at = owner.clone();
+    e.register_double(GET_OWNER, move |_, _| at.borrow().into_ret());
+    // No owner: the alarm still goes, with the null owner.
+    assert_eq!(stealing(&mut e, caller, &[r(1)]), 1.0);
+    assert_eq!(*alarms.borrow(), vec![caller, container, 0, 0, 1, 0]);
+    // An owner: the alarm names it.
+    let owner_form = form(&mut e, vtable, 0x23, 0x0010_0003);
+    *owner.borrow_mut() = owner_form;
+    alarms.borrow_mut().clear();
+    assert_eq!(stealing(&mut e, caller, &[r(1), int(0)]), 1.0);
+    assert_eq!(
+        *alarms.borrow(),
+        vec![caller, container, 0, 0, 1, owner_form]
+    );
+}
+
+/// The check flag walks the caller's `ExtraContainerChanges`: an item whose `ExtraOwnership`
+/// names the container's owner raises the alarm (the result 1); no owner of the container, no
+/// changes or no matching item raise nothing.
+#[test]
+fn with_the_check_flag_only_the_containers_owner_alarms() {
+    let (mut e, caller, alarms) = alarm_engine();
+    let vtable = class(&mut e, false, false);
+    let container = form(&mut e, vtable, 0x3a, 0x0010_0002);
+    let owner = form(&mut e, vtable, 0x23, 0x0010_0003);
+    let other_owner = form(&mut e, vtable, 0x23, 0x0010_0004);
+    let object = form(&mut e, vtable, 0x23, 0x0010_0005);
+    refs(&mut e, &[container]);
+    let owner_at = Rc::new(RefCell::new(owner));
+    let at = owner_at.clone();
+    e.register_double(GET_OWNER, move |_, _| at.borrow().into_ret());
+    // The container without an owner: nothing (JohnnyGuitar returns before the walk).
+    *owner_at.borrow_mut() = 0;
+    assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 0.0);
+    *owner_at.borrow_mut() = owner;
+    // No ExtraContainerChanges: nothing.
+    let changes_at = Rc::new(RefCell::new(0u32));
+    let ownership_at = Rc::new(RefCell::new(0u32));
+    let (c, o) = (changes_at.clone(), ownership_at.clone());
+    e.register_double(EXTRA_GET_BY_TYPE, move |_, w| match w[1] {
+        EXTRA_CONTAINER_CHANGES => c.borrow().into_ret(),
+        EXTRA_OWNERSHIP => o.borrow().into_ret(),
+        other => panic!("unexpected extra type {other:#x}"),
+    });
+    assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 0.0);
+    // The changes: one item with one extra list owning an item of another owner, and one item
+    // without an object (skipped): nothing.
+    let xchanges = e.mem.alloc(0x10);
+    let inv_changes = e.mem.alloc(0x14);
+    let item = e.mem.alloc(0x0c);
+    let xdl = e.mem.alloc(0x10);
+    e.mem.set_u32(xchanges + CHANGES_PCHANGES, inv_changes);
+    let items = list(&mut e, &[item]);
+    e.mem.set_u32(inv_changes + INV_CHANGES_PITEMS, items);
+    let xdl_list = list(&mut e, &[xdl]);
+    e.mem.set_u32(item + ITEM_PEXTRA_LISTS, xdl_list);
+    e.mem.set_u32(item + ITEM_POBJECT, object);
+    let own = e.mem.alloc(0x10);
+    e.mem.set_u32(own + OWNERSHIP_POPWER, other_owner);
+    *changes_at.borrow_mut() = xchanges;
+    *ownership_at.borrow_mut() = own;
+    assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 0.0);
+    assert!(alarms.borrow().is_empty());
+    // The item's ownership names the container's owner: the alarm.
+    e.mem.set_u32(own + OWNERSHIP_POPWER, owner);
+    assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 1.0);
+    assert_eq!(*alarms.borrow(), vec![caller, container, 0, 0, 1, owner]);
 }
