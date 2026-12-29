@@ -131,6 +131,8 @@ To bring up the console and keyboard, double-tap near the **top center** of the 
 
 Type the start of a command or alias and swipe the suggestion bar above the console input sideways to see matches. For example, type `pla`, tap **player.**, then tap **AddItem**. Tapping a suggestion edits the line without running it. Enter any arguments yourself, then tap **Run** or the keyboard’s **Go** key. With the field empty, **Recent** shows up to 16 distinct commands submitted during this session.
 
+Touch controls stay hidden while the console is open. Tap the **down arrow** at the top right of the input panel to hide it and the keyboard while reading console output. Tap the **up arrow** at the bottom right to restore the panel and your draft. **Close** exits the console.
+
 To disable the gesture, set `bAllowConsole=0` under `[Interface]` in your Player data's `Fallout.ini`.
 
 ## Player data

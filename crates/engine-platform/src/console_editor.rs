@@ -76,6 +76,7 @@ fn set_open(open: bool) {
         }
         *pending = None;
     }
+    crate::xinput::android::console_visibility_changed();
     android_activity::post(update_java);
 }
 
