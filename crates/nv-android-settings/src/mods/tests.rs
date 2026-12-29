@@ -145,6 +145,15 @@ fn dll_policy_matches_android_engine_exceptions() {
         assert!(unsupported_dll(&format!("Pack\\NVSE\\{name}")).is_none());
     }
     for path in [
+        "ShowOffNVSE.dll. ",
+        "ttw_nvse.dll",
+        "ROOGNVSE.dll",
+        "nvse_stewie_tweaks.dll",
+    ] {
+        let error = dll_error(unsupported_dll(path).unwrap());
+        assert!(error.to_string().contains("Built-in engine features"));
+    }
+    for path in [
         "MCM.dll. ",
         "NVTF.dll",
         "JohnnyGuitarNVSE.dll",

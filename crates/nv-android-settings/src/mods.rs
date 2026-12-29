@@ -31,8 +31,19 @@ fn dll_error(name: &str) -> io::Error {
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect();
+    let hint = match name.to_ascii_lowercase().as_str() {
+        "johnnyguitarnvse.dll"
+        | "johnnyguitar.dll"
+        | "showoffnvse.dll"
+        | "ttw_nvse.dll"
+        | "roognvse.dll"
+        | "nvse_stewie_tweaks.dll" => {
+            " See Built-in engine features in Mod Manager for partial support."
+        }
+        _ => "",
+    };
     io::Error::other(format!(
-        "Cannot install this mod. Android does not support the Windows DLL {name}."
+        "Cannot install this mod. Android does not support the Windows DLL {name}.{hint}"
     ))
 }
 

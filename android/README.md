@@ -78,7 +78,12 @@ You can move, look and hold buttons at the same time. Slide across the D-pad to 
 
 **Home -> System status** shows your **Mod profile** count. In **Mod Manager**, expand **Built-in engine features** under **Installed mods** to see what the engine already includes. These features don't count as managed mods. With the default **fixes** preset, nv-rs includes xNVSE, JIP LN NVSE, UI Organizer (UIO), the Strip water fix and its own high-FPS timing fixes. You don't need New Vegas Tick Fix (NVTF) for frame timing or the 4GB Patcher for the game's 4 GB address space.
 
-**JohnnyGuitar NVSE support is partial:** only editor IDs and JIP LN co-save corrections are enabled by default. Most other Windows DLL plugins don't load.
+**Partial support:** These features are built into the engine, not loaded from Windows DLLs. Set the optional keys below under `[nv-rs Fixes]` in `Fallout.ini`.
+
+- **JohnnyGuitar NVSE:** The fixes preset includes editor IDs and JIP LN co-save corrections. Set `bJGInstalled=1` to enable additional commands.
+- **ShowOff NVSE 1.84:** 40 of 215 commands are implemented. Enabled automatically when `TaleOfTwoWastelands.esm` is present. Set `bShowOffInstalled=1` or `0` to override.
+- **TTW NVSE (ROOGNVSE):** Automatically enabled with the TTW master. The Vault 101 character editor uses the New Vegas race and sex menu. The plugin list command works, but the radio command only stores the requested setting.
+- **Stewie's Tweaks compatibility:** The fixes preset independently prevents the Vault 101 Pip-Boy freeze. The plugin itself isn't registered, so TTW still shows its dependency warning.
 
 **Mod Manager -> Open in Files** takes you straight to `mods/`, which is created when you choose your Player data folder. Put one folder per mod there. Both layouts work:
 
