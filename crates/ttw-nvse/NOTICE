@@ -1,3 +1,7 @@
+Ported from https://github.com/JorisJonkers-dev/nv-rs/tree/ee905b79157d6f1de258d5e37bc98e598a1a84b3/crates/ttw-nvse
+Local changes: omit the fork-only coverage catalogue annotations and dependency; use the
+source files' GPL-3.0-only identifiers in Cargo.toml.
+
 This crate is an original implementation for nv-rs of the role the script extender plugin of
 Tale of Two Wastelands plays for TTW's own scripts (the plugin answers to `ttw_nvse`; TTW's
 readers call it ROOGNVSE). It contains no code of the plugin and no decompiled code, and none

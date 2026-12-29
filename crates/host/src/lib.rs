@@ -50,6 +50,7 @@ pub mod scene_light;
 mod start_up_tests;
 pub mod topic_index;
 pub mod touch_pointer;
+mod ttw;
 pub mod uncap;
 
 use engine::Engine;
@@ -122,6 +123,7 @@ pub(crate) fn install_rows_and_extenders(engine: &mut Engine, choice: &fixes::Ch
     // UI Organizer, when its row is on: after JIP, as xNVSE loads ui_organizer.dll after
     // jip_nvse.dll (`crates/uio`).
     uio::install(engine);
+    ttw_nvse::install(engine);
 }
 
 /// The start-up log's lines on JIP's state, after it installed (`row_on`: its row asked for it;
@@ -195,7 +197,23 @@ impl Host {
         for (address, function) in play_patch::funcs() {
             engine.register(address, function);
         }
+        let ttw = ttw::detected(data);
+        let ttw_choice = ttw.then(|| choice.with_ttw_defaults());
+        let choice = ttw_choice.as_ref().unwrap_or(choice);
+        ttw_nvse::set_answers_installed(&mut engine, ttw);
         install_rows_and_extenders(&mut engine, choice);
+        if ttw {
+            eprintln!(
+                "ttw_nvse: TaleOfTwoWastelands.esm detected; TTW_ShowGeneProjector bound to ShowRaceMenu: {}",
+                engine.ext::<ttw_nvse::State>().gene_projector
+            );
+            eprintln!(
+                "TTW: {} version {} listed: {}",
+                showoff::NAME,
+                showoff::VERSION,
+                showoff::answers_installed(&engine)
+            );
+        }
         eprintln!("{}", choice.describe());
         let jip_state = {
             let jip = engine.ext::<jip::Jip>();

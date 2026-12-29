@@ -683,7 +683,7 @@ pub const SHOWOFF_INSTALLED: Fix = Fix {
     name: "ShowOff NVSE built in (for testing)",
     env: "NV_SHOWOFF_INSTALLED",
     addresses: &[],
-    summary: "for testing, off in every preset: ShowOff NVSE answers \"installed\" to mods that check for it, with the commands built so far",
+    summary: "ShowOff NVSE answers installed with the commands built so far (automatic for TTW)",
     install: install_showoff_installed,
 };
 
@@ -1306,6 +1306,14 @@ impl Choice {
     pub fn bound_menu_frame_limit(&self) -> Option<u32> {
         self.is_on(&crate::uncap::MENU_FIX)
             .then_some(self.menu_frame_limit)
+    }
+
+    /// TTW requires ShowOff. Append its default after the environment and INI entries:
+    /// `is_on` takes the first match, so an explicit opt-out still wins.
+    pub(crate) fn with_ttw_defaults(&self) -> Self {
+        let mut choice = self.clone();
+        choice.overrides.push((SHOWOFF_INSTALLED.env, true));
+        choice
     }
 
     /// Whether this fix runs: its environment variable if set, else its `Fallout.ini` line
@@ -3323,14 +3331,18 @@ bJGEditorIDs=0
         assert!(on.is_on(&JG_INSTALLED));
     }
 
-    /// ShowOff answering "installed": off in every preset, on only by its own variable or
-    /// `Fallout.ini` line; the row sets the flag ShowOff's install reads, exactly when it is on.
+    /// ShowOff defaults off outside TTW. Explicit overrides take priority in either case.
     #[test]
     fn showoff_installed_is_off_in_every_preset() {
         assert!(OFF_IN_EVERY_PRESET.contains(&SHOWOFF_INSTALLED.env));
         assert!(!Choice::vanilla().is_on(&SHOWOFF_INSTALLED));
         let fixes = Choice::from_parts(None, env_of(&[("NV_PRESET", "fixes")])).unwrap();
         assert!(!fixes.is_on(&SHOWOFF_INSTALLED));
+        assert!(fixes.with_ttw_defaults().is_on(&SHOWOFF_INSTALLED));
+        let off = with_ini(None, "[nv-rs Fixes]\nbShowOffInstalled=0\n", &[]);
+        assert!(!off.with_ttw_defaults().is_on(&SHOWOFF_INSTALLED));
+        let off = Choice::from_parts(None, env_of(&[("NV_SHOWOFF_INSTALLED", "0")])).unwrap();
+        assert!(!off.with_ttw_defaults().is_on(&SHOWOFF_INSTALLED));
         let on = Choice::from_parts(None, env_of(&[("NV_SHOWOFF_INSTALLED", "1")])).unwrap();
         assert!(on.is_on(&SHOWOFF_INSTALLED));
         let ini = with_ini(

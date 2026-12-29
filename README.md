@@ -122,8 +122,10 @@ included unchanged.
   (Jef).
 - **[JohnnyGuitar NVSE](https://github.com/carxt/JohnnyGuitarNVSE)** by carxt and its
   contributors: its editor ids and its corrections to JIP LN's co-save.
-- **[ShowOff NVSE](https://github.com/Demorome/ShowOff-NVSE)** by Demorome: its command table, off
-  in every preset while it is being built.
+- **[ShowOff NVSE](https://github.com/Demorome/ShowOff-NVSE)** by Demorome: the 1.84 command
+  table with 40 commands implemented. Enabled automatically alongside `ttw_nvse` when the game
+  data contains `TaleOfTwoWastelands.esm`. Override ShowOff with `bShowOffInstalled=0` or `1`
+  under `[nv-rs Fixes]` in Fallout.ini.
 - The fixes preset's "No LOD Water" flag on The Strip, found by Aqua Performa's author.
 
 The community decompilation [fnv_decomp](https://github.com/momusdigital/fnv_decomp) is read

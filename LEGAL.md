@@ -133,6 +133,8 @@ terms, whose notice must be kept:
   its creators. The parts ShowOff took from JIP LN NVSE are used under JIP LN's GPL-3.0. The
   permission as published, the credits and what came from where are in
   [crates/showoff/NOTICE](crates/showoff/NOTICE).
+- `crates/ttw-nvse` implements three TTW script commands from public behavior, ported from
+  JorisJonkers-dev/nv-rs under GPL-3.0-only; see [crates/ttw-nvse/NOTICE](crates/ttw-nvse/NOTICE).
 - These notices, and those above, are in every package's licenses folder, Windows', Linux's and
   macOS' (distribution/notices.txt lists them, every package script copies that list, and the
   package is refused when one is missing).
