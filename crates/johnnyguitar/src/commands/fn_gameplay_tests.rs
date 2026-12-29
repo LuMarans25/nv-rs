@@ -377,13 +377,101 @@ fn with_the_check_flag_only_the_containers_owner_alarms() {
     e.mem.set_u32(item + ITEM_PEXTRA_LISTS, xdl_list);
     e.mem.set_u32(item + ITEM_POBJECT, object);
     let own = e.mem.alloc(0x10);
-    e.mem.set_u32(own + OWNERSHIP_POPWER, other_owner);
+    e.mem.set_u32(own + OWNERSHIP_POWNER, other_owner);
     *changes_at.borrow_mut() = xchanges;
     *ownership_at.borrow_mut() = own;
     assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 0.0);
     assert!(alarms.borrow().is_empty());
     // The item's ownership names the container's owner: the alarm.
-    e.mem.set_u32(own + OWNERSHIP_POPWER, owner);
+    e.mem.set_u32(own + OWNERSHIP_POWNER, owner);
     assert_eq!(stealing(&mut e, caller, &[r(1), int(1)]), 1.0);
     assert_eq!(*alarms.borrow(), vec![caller, container, 0, 0, 1, owner]);
+}
+
+/// The opcode is its slot's command.
+#[test]
+fn toggle_pip_boy_opcode_is_its_slot() {
+    let slot = crate::table::slot(TOGGLE_PIP_BOY).unwrap();
+    assert_eq!(slot.name, "TogglePipBoy");
+}
+
+/// [`engine`] with an interface manager mapped and set (`pipBoyMode` as given), and the two
+/// Pip-Boy thiscalls (`0070f4e0` open, `0070f690` close) recorded; the manager and the two
+/// records of the calls' words.
+struct PipBoy {
+    manager: u32,
+    opened: Rc<RefCell<Vec<u32>>>,
+    closed: Rc<RefCell<Vec<u32>>>,
+}
+
+fn pipboy_engine(mode: u32) -> (Engine, PipBoy) {
+    let (mut e, _) = engine(true);
+    if !e.mem.is_mapped(0x011d_8000) {
+        e.map(0x011d_8000, 0x1000);
+    }
+    let manager = e.mem.alloc(0x600);
+    e.mem.set_u32(manager + PIP_BOY_MODE, mode);
+    e.mem.set_u32(INTERFACE_MANAGER, manager);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let (o, c) = (opened.clone(), closed.clone());
+    e.register_double(OPEN_PIP_BOY, move |_, w| {
+        o.borrow_mut().extend_from_slice(w);
+        0u32.into_ret()
+    });
+    e.register_double(CLOSE_PIP_BOY, move |_, w| {
+        c.borrow_mut().extend_from_slice(w);
+        0u32.into_ret()
+    });
+    (
+        e,
+        PipBoy {
+            manager,
+            opened,
+            closed,
+        },
+    )
+}
+
+/// The idle manager opens the Pip-Boy on the read tab (0 without one): the result 1 and the open
+/// call `(manager, 0, tab)`; a tab outside {0, 1002, 1003, 1023} opens nothing, the result 0.
+#[test]
+fn the_idle_mode_opens_the_tab() {
+    let (mut e, p) = pipboy_engine(0);
+    let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[]);
+    assert_eq!(result, 1.0);
+    assert_eq!(*p.opened.borrow(), vec![p.manager, 0, 0]);
+    assert!(p.closed.borrow().is_empty());
+    let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[int(1003)]);
+    assert_eq!(result, 1.0);
+    assert_eq!(
+        *p.opened.borrow(),
+        vec![p.manager, 0, 0, p.manager, 0, 1003]
+    );
+    let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[int(7)]);
+    assert_eq!(result, 0.0);
+    assert_eq!(p.opened.borrow().len(), 6);
+}
+
+/// The map-open manager closes the Pip-Boy: the result 1 and the close call `(manager, 0)`.
+#[test]
+fn the_map_mode_closes_the_pip_boy() {
+    let (mut e, p) = pipboy_engine(3);
+    let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[]);
+    assert_eq!(result, 1.0);
+    assert_eq!(*p.closed.borrow(), vec![p.manager, 0]);
+    assert!(p.opened.borrow().is_empty());
+}
+
+/// Another mode (neither idle nor map-open): the result 1, no call. No interface manager: the
+/// result 0.
+#[test]
+fn another_mode_or_no_manager_does_nothing() {
+    let (mut e, p) = pipboy_engine(1);
+    let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[]);
+    assert_eq!(result, 1.0);
+    assert!(p.opened.borrow().is_empty() && p.closed.borrow().is_empty());
+    e.mem.set_u32(INTERFACE_MANAGER, 0);
+    let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[]);
+    assert_eq!(result, 0.0);
 }

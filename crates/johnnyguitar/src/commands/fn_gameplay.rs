@@ -2,7 +2,8 @@
 //! extra accuracy multiplier for an actor, an actor base, a combat style or a faction
 //! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]) and the per-mod save
 //! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]), the crime-or-enemy
-//! test of a reference (`IsCrimeOrEnemy`) and the stealing alarm of a container (`SendStealingAlarm`).
+//! test of a reference (`IsCrimeOrEnemy`), the stealing alarm of a container (`SendStealingAlarm`)
+//! and the Pip-Boy toggle (`TogglePipBoy`).
 
 use super::{console_echo, Handlers};
 use crate::systems::{disabled_saves, npc_accuracy};
@@ -16,6 +17,7 @@ pub static COMMANDS: Handlers = &[
     (TOGGLE_DISABLE_SAVES, toggle_disable_saves, None),
     (IS_CRIME_OR_ENEMY, is_crime_or_enemy, None),
     (SEND_STEALING_ALARM, send_stealing_alarm, None),
+    (TOGGLE_PIP_BOY, toggle_pip_boy, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
@@ -23,6 +25,7 @@ pub(crate) const SET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x320f;
 pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
 pub(crate) const IS_CRIME_OR_ENEMY: u32 = 0x31a5;
 pub(crate) const SEND_STEALING_ALARM: u32 = 0x3199;
+pub(crate) const TOGGLE_PIP_BOY: u32 = 0x3109;
 
 /// The form types (`TESForm +4`) the command sorts a form by: `TESNPC`, `TESCreature`,
 /// `TESCombatStyle`, `TESFaction`.
@@ -195,7 +198,7 @@ const INV_CHANGES_PITEMS: u32 = 0x00;
 const ITEM_PEXTRA_LISTS: u32 = 0x00;
 const ITEM_POBJECT: u32 = 0x08;
 /// `ExtraOwnership::pOwner`.
-const OWNERSHIP_POPWER: u32 = 0x0c;
+const OWNERSHIP_POWNER: u32 = 0x0c;
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
 // Cmd_SendStealingAlarm_Execute.
@@ -261,7 +264,7 @@ fn send_stealing_alarm(e: &mut Engine, w: &[u32]) -> Ret {
             if own == 0 {
                 continue;
             }
-            let powner = e.mem.u32(own + OWNERSHIP_POPWER);
+            let powner = e.mem.u32(own + OWNERSHIP_POWNER);
             if powner != 0 && crate::systems::form_id(e, powner) == owner_id {
                 e.call(
                     ACTOR_STEAL_ALARM,
@@ -272,6 +275,43 @@ fn send_stealing_alarm(e: &mut Engine, w: &[u32]) -> Ret {
             }
         }
     }
+    handled(true)
+}
+
+// The addresses and offsets `Cmd_TogglePipBoy_Execute` reads (JohnnyGuitar's class headers and
+// the exe; the interface manager's as `fn_utility` has them).
+/// `InterfaceManager::GetSingleton` (`*011D8A80`) and its `pipBoyMode` (+0x4BC).
+const INTERFACE_MANAGER: u32 = 0x011d_8a80;
+const PIP_BOY_MODE: u32 = 0x4bc;
+/// The interface manager's thiscalls for the Pip-Boy (translated in `engine-fallout-interface`):
+/// open or change the page (`ThisCall(manager, 0, tab)`) and close (`ThisCall(manager, 0)`).
+const OPEN_PIP_BOY: u32 = 0x0070_f4e0;
+const CLOSE_PIP_BOY: u32 = 0x0070_f690;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_TogglePipBoy_Execute.
+/// Opens the Pip-Boy on the read tab (0, the default, when not read or a failed read) with the
+/// manager idle (`pipBoyMode` 0), and closes it with its map open (mode 3); the result 1. Another
+/// tab, or no interface manager, leaves the result 0. No console echo (JohnnyGuitar has none).
+fn toggle_pip_boy(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    let tab = read.int(0, 0);
+    if tab != 0 && tab != 1002 && tab != 1003 && tab != 1023 {
+        return handled(true);
+    }
+    let manager = e.mem.u32(INTERFACE_MANAGER);
+    if manager == 0 {
+        return handled(true);
+    }
+    let mode = e.mem.u32(manager + PIP_BOY_MODE);
+    if mode == 0 {
+        e.call(OPEN_PIP_BOY, &args![manager, 0, tab]);
+    } else if mode == 3 {
+        e.call(CLOSE_PIP_BOY, &args![manager, 0]);
+    }
+    a.set_result(e, 1.0);
     handled(true)
 }
 
