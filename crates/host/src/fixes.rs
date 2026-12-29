@@ -2,9 +2,9 @@
 //!
 //! A player who changes nothing gets the `fixes` set; `vanilla` is the original's behaviour, and every
 //! comparison, gate and recording pins it (the maintainer, 2026-11-02). [`Choice`] is read once at
-//! start-up and [`install`] binds it before the first frame: a fix that is on is registered over the
-//! translation at its exe address, a fix that is off registers nothing, so the translation runs as
-//! it is and no call tests a flag. The translations themselves are never edited for a fix.
+//! start-up and [`install`] binds it before the first frame. Most fixes replace the translation at
+//! its exe address. Others, such as the equipment queue guard, enable per-engine state instead.
+//! A fix that is off installs nothing.
 //!
 //! [`crate::Host::start`] installs nothing: tests and tools run the original. The viewer reads the
 //! choice ([`Choice::read`]) and calls [`crate::Host::start_with`].
@@ -59,6 +59,7 @@ pub static FIXES: &[Fix] = &[
     SCRIPT_LIST_GUARD,
     XNVSE_EXTRACT_ARGS,
     SHADER_WARM,
+    crate::equipment_queue::FIX,
     IO_WAIT_ENDS_ON_COMPLETION,
     crate::native_inflate::FIX,
     LOAD_STEPS,
@@ -709,6 +710,7 @@ const NO_ADDRESS: &[&str] = &[
     SCRIPT_LIST_GUARD.name,
     XNVSE_EXTRACT_ARGS.name,
     SHADER_WARM.name,
+    crate::equipment_queue::FIX.name,
     DEAD_LIGHTS.name,
     THREAD_HEAP.name,
     DRAW_THREAD.name,
@@ -3173,6 +3175,16 @@ bSunShadowsCharacters=0
         // The other JIP rows still follow the preset.
         assert!(choices[1].is_on(&JIP_GAME_PATCHES));
         assert!(!choices[0].is_on(&JIP_GAME_PATCHES));
+    }
+
+    #[test]
+    fn equipment_queue_reentrancy_follows_preset() {
+        let row = &crate::equipment_queue::FIX;
+        assert!(Choice::from_parts(None, no_env).unwrap().is_on(row));
+        assert!(!Choice::vanilla().is_on(row));
+        let ini = "[nv-rs Fixes]\nbFixEquipmentQueueReentrancy=0\n";
+        assert!(!with_ini(None, ini, &[]).is_on(row));
+        assert!(with_ini(None, ini, &[("NV_EQUIPMENT_QUEUE_REENTRANCY", "1")]).is_on(row));
     }
 
     #[test]

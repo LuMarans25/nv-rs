@@ -149,6 +149,8 @@ nv-rs creates any missing folders here when you choose the location, and again w
 
 The Mod Manager doesn't run the TTW installer. Copy the installed TTW mod folder into `mods/`, and put TTW's `FalloutCustom.ini` into `nv-rs mod files/` in your Player data folder.
 
+The default **fixes** preset prevents a freeze when Vault 101 equips the Pip-Boy between the birthday party and the G.O.A.T. exam. To test the original behavior, set `bFixEquipmentQueueReentrancy=0` under `[nv-rs Fixes]` in your Player data's `Fallout.ini`.
+
 A minimal `FalloutCustom.ini`:
 
 ```ini

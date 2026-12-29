@@ -73,6 +73,7 @@ pub mod draw_items;
 pub mod draw_thread;
 pub mod editor_ids;
 mod engine;
+pub mod equipment_queue;
 pub mod estimate;
 pub mod exe;
 pub mod extend;
