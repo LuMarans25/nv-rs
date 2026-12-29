@@ -48,6 +48,7 @@ fn the_opcodes_are_their_slots() {
             "SetEffectShaderTraitNumeric",
         ),
         (CLEAR_ARMOR_ALT_TEXTURE, "ClearArmorAltTexture"),
+        (GET_CALCULATED_WEAPON_DPS, "GetCalculatedWeaponDPS"),
     ] {
         let slot = crate::table::slot(opcode).unwrap();
         assert_eq!((slot.name, slot.file), (name, "fn_form"));
@@ -455,4 +456,153 @@ fn base_effect_bytes_by_their_kinds() {
     script_ref(&mut e, 2, weapon);
     assert_eq!(call(&mut e, GET_BASE_EFFECT_AV, &[form(2)]).1, -1.0);
     assert_eq!(call(&mut e, GET_BASE_EFFECT_ARCHETYPE, &[form(2)]).1, -1.0);
+}
+
+/// The engine, the player, the process and the records of `GetCalculatedWeaponDPS`'s engine: the
+/// player's global mapped and set, its process at `+0x68` (`weaponInfo` at `+0x114`, `ammoInfo`
+/// at `+0x118`), and the four natives the command calls recorded — the DPS (its thirteen words,
+/// with the process's `weaponInfo` as it is during the call), the reference's health (50), the
+/// item's health (75) and the weapon's ammo.
+struct DpsEngine {
+    player: u32,
+    process: u32,
+    calls: Rc<RefCell<Vec<Vec<u32>>>>,
+    weapon_info_during: Rc<RefCell<u32>>,
+}
+
+fn dps_engine() -> (Engine, DpsEngine) {
+    let mut e = engine(true);
+    if !e.mem.is_mapped(0x011d_e000) {
+        e.map(0x011d_e000, 0x1000);
+    }
+    let player = e.mem.alloc(0x600);
+    e.mem.set_u32(PLAYER, player);
+    let process = e.mem.alloc(0x200);
+    e.mem.set_u32(player + BASE_PROCESS, process);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let during = Rc::new(RefCell::new(0u32));
+    let (c, d, p) = (calls.clone(), during.clone(), process);
+    e.register_double(GET_WEAPON_DPS, move |e, a| {
+        *d.borrow_mut() = e.mem.u32(p + WEAPON_INFO);
+        c.borrow_mut().push(a.to_vec());
+        3.5f32.into_ret()
+    });
+    e.register(REFERENCE_HEALTH, |_, _| 50.0f32.into_ret());
+    e.register(ITEM_HEALTH, |_, _| 75.0f32.into_ret());
+    e.register(WEAPON_AMMO, |_, _| 0x0020_0001u32.into_ret());
+    (
+        e,
+        DpsEngine {
+            player,
+            process,
+            calls,
+            weapon_info_during: during,
+        },
+    )
+}
+
+/// `GetCalculatedWeaponDPS` with `this` as the calling reference and `args`; the result.
+fn dps(e: &mut Engine, this: u32, args: &[Vec<u8>]) -> f64 {
+    let mut words = line(e, GET_CALCULATED_WEAPON_DPS, args);
+    words[2] = this;
+    let record = nvse::table::record_of(e, GET_CALCULATED_WEAPON_DPS);
+    let execute = e.mem.u32(record + 0x18);
+    e.call(execute, &words);
+    e.mem.f64(RESULT)
+}
+
+/// A weapon argument: the game's DPS of it (the result), the ammo from the process's ammo entry
+/// when the held item is its, else the weapon's own; `weaponInfo` cleared during the call and put
+/// back; not a weapon: the result 0, no call.
+#[test]
+fn the_weapon_argument_is_asked_for() {
+    let (mut e, s) = dps_engine();
+    let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
+    script_ref(&mut e, 1, weapon);
+    // The held item is the weapon's: the ammo comes from the process's ammo entry.
+    let ammo_info = e.mem.alloc(0x10);
+    e.mem.set_u32(ammo_info + ITEM_POBJECT, 0x0020_0002);
+    e.mem.set_u32(s.process + AMMO_INFO, ammo_info);
+    let held = e.mem.alloc(0x10);
+    e.mem.set_u32(held + ITEM_POBJECT, weapon);
+    e.mem.set_u32(s.process + WEAPON_INFO, held);
+    assert_eq!(dps(&mut e, 0, &[form(1)]), 3.5);
+    let words = s.calls.borrow()[0].clone();
+    assert_eq!(words[0], s.player + AV_OWNER);
+    assert_eq!(words[1], weapon);
+    assert_eq!(words[2], 1.0f32.to_bits());
+    assert_eq!(words[3], 1);
+    assert_eq!(words[4], held);
+    assert_eq!(words[7], u32::MAX, "the skill override -1");
+    assert_eq!(words[12], 0x0020_0002);
+    assert_eq!(*s.weapon_info_during.borrow(), 0, "cleared during the call");
+    assert_eq!(e.mem.u32(s.process + WEAPON_INFO), held, "put back");
+    // Another weapon held: the weapon's own ammo.
+    let other = new_form(&mut e, 0x10, VTBL_WEAPON, WEAP);
+    e.mem.set_u32(held + ITEM_POBJECT, other);
+    assert_eq!(dps(&mut e, 0, &[form(1)]), 3.5);
+    assert_eq!(s.calls.borrow()[1][12], 0x0020_0001);
+    // Not a weapon: nothing called.
+    let armor = new_form(&mut e, 0x190, VTBL_ARMOR, ARMO);
+    script_ref(&mut e, 2, armor);
+    assert_eq!(dps(&mut e, 0, &[form(2)]), 0.0);
+    assert_eq!(s.calls.borrow().len(), 2);
+    // No argument and no reference: nothing called.
+    assert_eq!(dps(&mut e, 0, &[]), 0.0);
+    assert_eq!(s.calls.borrow().len(), 2);
+}
+
+/// Without an argument the calling reference: its base form's weapon with the reference's health
+/// as its condition (no inventory reference).
+#[test]
+fn the_calling_reference_takes_its_base_weapon() {
+    let (mut e, s) = dps_engine();
+    let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
+    let reference = e.mem.alloc(0x100);
+    let vtable = e.mem.alloc(0x200);
+    e.mem.set_u32(reference, vtable);
+    e.mem.set_u8(reference + 4, REFR);
+    e.mem.set_u32(reference + 0x20, weapon);
+    assert_eq!(dps(&mut e, reference, &[]), 3.5);
+    let words = &s.calls.borrow()[0];
+    assert_eq!(words[1], weapon);
+    assert_eq!(words[2], 50.0f32.to_bits(), "the reference's health");
+    assert_eq!(words[12], 0x0020_0001, "the weapon's own ammo");
+    // A base that is no weapon: nothing called.
+    let armor = new_form(&mut e, 0x190, VTBL_ARMOR, ARMO);
+    e.mem.set_u32(reference + 0x20, armor);
+    assert_eq!(dps(&mut e, reference, &[]), 0.0);
+    assert_eq!(s.calls.borrow().len(), 1);
+}
+
+/// The calling reference with an inventory reference: its item is the weapon, its health over
+/// 100 the condition, and its extra data blocks the process's ammo entry (the weapon's own ammo).
+#[test]
+fn an_inventory_reference_takes_its_item() {
+    let (mut e, s) = dps_engine();
+    let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
+    // The inventory reference's heap stand-ins: an allocation and a constructor that gives the
+    // temporary reference its id.
+    e.register_double(0x0040_1000, |e, a| e.mem.alloc(a[0]).into_ret());
+    e.register_double(0x0055_a2f0, |e, a| {
+        e.mem.set_u32(a[0] + 0xc, 0x0010_0001);
+        Ret::default()
+    });
+    let xdata = e.mem.alloc(0x10);
+    let reference = nvse::invref::create_entry(&mut e, 0, weapon, 1, xdata);
+    // The process holds the weapon's item and an ammo entry: the extra data blocks them.
+    let ammo_info = e.mem.alloc(0x10);
+    e.mem.set_u32(ammo_info + ITEM_POBJECT, 0x0020_0002);
+    e.mem.set_u32(s.process + AMMO_INFO, ammo_info);
+    let held = e.mem.alloc(0x10);
+    e.mem.set_u32(held + ITEM_POBJECT, weapon);
+    e.mem.set_u32(s.process + WEAPON_INFO, held);
+    assert_eq!(dps(&mut e, reference, &[]), 3.5);
+    let words = &s.calls.borrow()[0];
+    assert_eq!(words[1], weapon);
+    assert_eq!(words[2], 0.75f32.to_bits(), "the item's health over 100");
+    assert_eq!(
+        words[12], 0x0020_0001,
+        "the weapon's own ammo, the extra data blocking"
+    );
 }

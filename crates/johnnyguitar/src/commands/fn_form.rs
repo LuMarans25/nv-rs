@@ -22,11 +22,13 @@ pub static COMMANDS: Handlers = &[
     (CLEAR_ARMOR_ALT_TEXTURE, clear_armor_alt_texture, None),
     (GET_BASE_EFFECT_AV, get_base_effect_av, None),
     (GET_BASE_EFFECT_ARCHETYPE, get_base_effect_archetype, None),
+    (GET_CALCULATED_WEAPON_DPS, get_calculated_weapon_dps, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
 pub(crate) const GET_BASE_EFFECT_AV: u32 = 0x3103;
 pub(crate) const GET_BASE_EFFECT_ARCHETYPE: u32 = 0x3104;
+pub(crate) const GET_CALCULATED_WEAPON_DPS: u32 = 0x310a;
 pub(crate) const SET_INTERIOR_LIGHTING_TRAIT_NUMERIC: u32 = 0x310c;
 pub(crate) const SET_WEAPON_1ST_PERSON_MODEL: u32 = 0x311f;
 pub(crate) const SET_EQUIP_TYPE: u32 = 0x313e;
@@ -451,6 +453,127 @@ fn get_base_effect_archetype(e: &mut Engine, w: &[u32]) -> Ret {
     if read.ok && effect != 0 && is_type(e, effect, VTBL_EFFECT_SETTING) {
         a.set_result(e, f64::from(e.mem.u8(effect + EFFECT_ARCHTYPE)));
     }
+    handled(true)
+}
+
+// The addresses and offsets `Cmd_GetCalculatedWeaponDPS_Execute` reads (JohnnyGuitar's source,
+// the PR #911 references and the engine's translations; the offsets as the exe has them).
+/// `PlayerCharacter::GetSingleton` (`*011DEA3C`), its process (`+0x68`) and its value owner
+/// (`+0xA4`).
+const PLAYER: u32 = 0x011d_ea3c;
+const BASE_PROCESS: u32 = 0x68;
+const AV_OWNER: u32 = 0xa4;
+/// `MiddleHighProcess::weaponInfo` (+0x114) and `ammoInfo` (+0x118), `ItemChange`s whose object
+/// form is at `+0x08`.
+const WEAPON_INFO: u32 = 0x114;
+const AMMO_INFO: u32 = 0x118;
+const ITEM_POBJECT: u32 = 0x08;
+/// The weapon's form type (`IS_ID(weapon, TESObjectWEAP)`).
+const WEAPON_KIND: u8 = 0x28;
+/// `GetWeaponDPS` (`00645380`, `cdecl`, thirteen words; its perk entry point runs as the caller
+/// asks — JG passing `use_perks` 1 keeps the vanilla path, JIP's O18 seam acts only without it).
+const GET_WEAPON_DPS: u32 = 0x0064_5380;
+/// `TESObjectREFR::GetHealth` (`00568ad0`, `cdecl`: the reference).
+const REFERENCE_HEALTH: u32 = 0x0056_8ad0;
+/// `ItemChange::GetItemHealth` (thiscall: the entry, the percent flag), over 100.
+const ITEM_HEALTH: u32 = 0x004b_cdb0;
+/// `TESObjectWEAP::GetCurrentAmmo` (thiscall: the weapon, 0).
+const WEAPON_AMMO: u32 = 0x0052_5980;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_form.cpp:
+// Cmd_GetCalculatedWeaponDPS_Execute.
+/// The weapon's damage per second as the game computes it ("a modified version of
+/// GetCalculatedWeaponDamage, all credits go to JazzIsParis"): the weapon from the argument (a
+/// `TESObjectWEAP`), or, without one, the calling reference's — its inventory reference's item
+/// (its health over 100 when it has extra data) or its base form's (its health); the ammo from
+/// the process's ammo entry when the held weapon matches and nothing extends the item, else the
+/// weapon's own. `MiddleHighProcess::weaponInfo` is cleared for the call and put back; the result
+/// echoed `GetCalculatedWeaponDPS >> %f` in the console. Not a weapon, no reference or a failed
+/// read: the result 0.
+fn get_calculated_weapon_dps(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    let mut weapon = read.form(0);
+    if !read.ok {
+        return handled(true);
+    }
+    let mut condition = 1.0f32;
+    let mut extend_ptr = 0u32;
+    if weapon == 0 {
+        if a.this_obj == 0 {
+            return handled(true);
+        }
+        let inv = nvse::invref::get(e, crate::systems::form_id(e, a.this_obj)).map(|r| r.data);
+        match inv {
+            Some(data) => {
+                weapon = data.item;
+                if e.mem.u8(weapon + 4) != WEAPON_KIND {
+                    return handled(true);
+                }
+                if data.xdata != 0 {
+                    condition = e.call(ITEM_HEALTH, &args![data.entry, 1u32]).f32() / 100.0;
+                    extend_ptr = data.xdata;
+                }
+            }
+            None => {
+                let base = e.mem.u32(a.this_obj + REFR_BASE);
+                if e.mem.u8(base + 4) != WEAPON_KIND {
+                    return handled(true);
+                }
+                weapon = base;
+                condition = e.call(REFERENCE_HEALTH, &args![a.this_obj]).f32();
+            }
+        }
+    } else if e.mem.u8(weapon + 4) != WEAPON_KIND {
+        return handled(true);
+    }
+    let player = e.mem.u32(PLAYER);
+    let process = e.mem.u32(player + BASE_PROCESS);
+    let weapon_info = if process != 0 {
+        e.mem.u32(process + WEAPON_INFO)
+    } else {
+        0
+    };
+    let mut ammo = 0u32;
+    if extend_ptr == 0 && weapon_info != 0 && e.mem.u32(weapon_info + ITEM_POBJECT) == weapon {
+        let ammo_info = e.mem.u32(process + AMMO_INFO);
+        if ammo_info != 0 {
+            ammo = e.mem.u32(ammo_info + ITEM_POBJECT);
+        }
+    }
+    if ammo == 0 {
+        ammo = e.call(WEAPON_AMMO, &args![weapon, 0u32]).u32();
+    }
+    if process != 0 {
+        e.mem.set_u32(process + WEAPON_INFO, 0);
+    }
+    let dps = e
+        .call(
+            GET_WEAPON_DPS,
+            &args![
+                player + AV_OWNER,
+                weapon,
+                condition,
+                1u32,
+                weapon_info,
+                0u32,
+                0u32,
+                u32::MAX, // the skill override -1
+                0.0f32,
+                0.0f32,
+                0u32,
+                0u32,
+                ammo,
+            ],
+        )
+        .f32();
+    if process != 0 {
+        e.mem.set_u32(process + WEAPON_INFO, weapon_info);
+    }
+    let result = f64::from(dps);
+    a.set_result(e, result);
+    console_echo(e, "GetCalculatedWeaponDPS >> %f", &args![result]);
     handled(true)
 }
 
