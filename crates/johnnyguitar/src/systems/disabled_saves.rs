@@ -1,8 +1,10 @@
 //! JohnnyGuitar's per-mod save blocking (`JG/internal/JG/DisabledSaves.{hpp,cpp}`):
 //! `ToggleDisableSaves` ([`crate::commands::fn_gameplay`]) records which save types a mod blocks,
 //! keyed by the calling script's mod. Nothing is saved; the block is only read while the game
-//! saves (the enforcement seams are the later piece, step 4b).
+//! saves, at the three seams below (step 4b): the game's save checks ask whether any mod blocks
+//! the save's type, and the translations act on the answer.
 
+use engine_core::extend::{Owner, SiteSlot};
 use engine_core::prelude::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -33,9 +35,31 @@ fn blockers(e: &Engine) -> std::sync::MutexGuard<'_, HashMap<u8, u32>> {
         .unwrap_or_else(|p| p.into_inner())
 }
 
-/// The state, made at JohnnyGuitar's install.
+/// `DisabledSaves`'s three detours, while the game saves:
+/// - [`SAVE_GAME_SITE`]: the CanSaveNow check (00850fe0) in `BGSSaveLoadManager::SaveGame` 008503b0,
+///   the save's type bits ([`NORMAL`]/[`AUTO`]/[`QUICK`]/[`SYSTEM`]/[`FORCED`], from the translation's
+///   own flags); a blocked type refuses the save.
+/// - [`MENU_SAVE_SITE`]: the CanSaveNow call the main menu's Save option asks in `StartMenu::_Create`
+///   007cbaf0 (`NORMAL`); a blocked type grays the option out.
+/// - [`QUICK_SAVE_SITE`]: the `SaveGame` call in the quick save 008509a0 (`QUICK`); a blocked type
+///   answers the "cannot save" message instead of saving.
+pub const SAVE_GAME_SITE: SiteSlot = SiteSlot::new(Owner::JohnnyGuitar, 0x0085_0442);
+pub const MENU_SAVE_SITE: SiteSlot = SiteSlot::new(Owner::JohnnyGuitar, 0x007C_BDC7);
+pub const QUICK_SAVE_SITE: SiteSlot = SiteSlot::new(Owner::JohnnyGuitar, 0x0085_09C7);
+
+/// The state and the seams' handlers, made at JohnnyGuitar's install.
 pub fn install(e: &mut Engine) {
     e.ext_free::<DisabledSaves>();
+    e.on_site(SAVE_GAME_SITE, save_site);
+    e.on_site(MENU_SAVE_SITE, save_site);
+    e.on_site(QUICK_SAVE_SITE, save_site);
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DisabledSaves.cpp: the hooks.
+/// The seam (word: the save type's bits): answered 1 when any mod blocks one of them (the save is
+/// refused), none when no mod does (the exe's own check runs).
+fn save_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
+    blocked(e, w[0]).then_some(1)
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DisabledSaves.cpp: Toggle.

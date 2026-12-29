@@ -40,6 +40,18 @@ const fn event(addr: u32) -> Entry {
     }
 }
 
+/// A seam of the per-mod save blocking (`JG/internal/JG/DisabledSaves.cpp`, step "jg-saves"): the
+/// save types a mod blocks, read while the game saves; each translation passes the save's type
+/// bits ([`crate::systems::disabled_saves`], `crates/johnnyguitar`) and the handler answers whether
+/// any mod blocks them.
+const fn saves(addr: u32) -> Entry {
+    Entry {
+        addr,
+        owners: JG,
+        step: "jg-saves",
+    }
+}
+
 /// The seams (by address).
 pub(in super::super) const SITES: &[Entry] = &[
     // `ReplaceCall(0x451CBA, hk_GetFormEditorID)`: `TESObjectCELL::GetCellName` 00451cb0.
@@ -116,9 +128,18 @@ pub(in super::super) const SITES: &[Entry] = &[
     // `ExtraMarkerIcons::Install` (`0x79D330` NOPs, the call at `0x79D332`): the world map marker's
     // icon path in `MapMenu::UpdateWorldMap` 0079cdb0.
     systems(0x0079_d330),
+    // `DisabledSaves`'s detour over the save manager's CanSaveNow (00850fe0) the main menu's Save
+    // option asks at `StartMenu::_Create` 007cbaf0: a mod blocking normal saves grays it out.
+    saves(0x007C_BDC7),
     // `DialogueResponseOverride::Install`'s `WriteRelJump(0x83D413, ..)`: the `DialogueResponse`
     // constructor's (0083d280) `RET 0x14`.
     systems(0x0083_d413),
+    // `DisabledSaves`'s detour over the CanSaveNow call (00850fe0) in `BGSSaveLoadManager::SaveGame`
+    // 008503b0: a mod blocking the save's type refuses it.
+    saves(0x0085_0442),
+    // `DisabledSaves`'s detour over the `SaveGame` call in `BGSSaveLoadManager`'s quick save
+    // 008509a0: a mod blocking quick saves answers the "cannot save" message instead.
+    saves(0x0085_09C7),
     // `WriteRelCall(0x870244, HandleRenderGameEvent)` and `(0x8702A9, HandleRenderMenuEvent)`:
     // the world render (`008706b0`) of `Main::Swap` 0086ff70, in game mode and in rendered menu mode.
     event(0x0087_0244),

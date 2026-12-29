@@ -110,6 +110,15 @@ const ICON_NEUTRAL: u32 = 0x0102_08e0;
 /// `2.0f`: how long an on-screen notice stays.
 const NOTICE_SECONDS: u32 = 0x0101_62c0;
 
+/// The save types JohnnyGuitar's `DisabledSaves` can block (its bits, mirrored from
+/// `crates/johnnyguitar`'s `systems/disabled_saves.rs`): the words the seams at
+/// `0x00850442` and `0x008509c7` carry.
+const DISABLED_SAVE_NORMAL: u32 = 1;
+const DISABLED_SAVE_AUTO: u32 = 2;
+const DISABLED_SAVE_QUICK: u32 = 4;
+const DISABLED_SAVE_SYSTEM: u32 = 8;
+const DISABLED_SAVE_FORCED: u32 = 16;
+
 /// `".bak"`.
 const BACKUP_EXTENSION: u32 = 0x0107_facc;
 /// `".fos"`.
@@ -596,10 +605,26 @@ pub fn bgssaveloadmanager_save_game(
     let is_autosave = fn_00851a20(e, this, name);
     let is_quicksave = fn_00851a60(e, this, name);
     let is_system_save = fn_00851b00(e, this, name);
-    let quiet =
-        is_autosave || e.get(this, BGSSaveLoadManager::cQueuedForceSave) != 0 || is_system_save;
+    let force_save = e.get(this, BGSSaveLoadManager::cQueuedForceSave) != 0;
+    let quiet = is_autosave || force_save || is_system_save;
 
-    if !fn_00850fe0(e, this, is_autosave) {
+    // The seam at the CanSaveNow check (`0x00850442`, JohnnyGuitar's `DisabledSaves`):
+    // the save's type bits, answered 1 when any mod blocks them, refusing the save as
+    // the check below failing.
+    let save_type = if is_system_save {
+        DISABLED_SAVE_SYSTEM
+    } else if is_quicksave {
+        DISABLED_SAVE_QUICK
+    } else if is_autosave {
+        DISABLED_SAVE_AUTO
+    } else if force_save {
+        DISABLED_SAVE_FORCED
+    } else {
+        DISABLED_SAVE_NORMAL
+    };
+    let blocked = e.site(0x0085_0442, &[save_type]).is_some();
+
+    if blocked || !fn_00850fe0(e, this, is_autosave) {
         if !quiet {
             show_notice(e, SETTING_VALUE, MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD, 0);
         }
@@ -824,6 +849,13 @@ pub fn fn_008509a0(e: &mut Engine, this: Ptr<BGSSaveLoadManager>) {
         ICON_NEUTRAL,
         0,
     );
+    // The seam at the `SaveGame` call (`0x008509c7`, JohnnyGuitar's `DisabledSaves`):
+    // a mod blocking quick saves (`DISABLED_SAVE_QUICK`) answers the "cannot save"
+    // notice instead of saving.
+    if e.site(0x0085_09C7, &[DISABLED_SAVE_QUICK]).is_some() {
+        show_notice(e, SETTING_VALUE, MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD, 0);
+        return;
+    }
     bgssaveloadmanager_save_game(e, this, Ptr::new(QUICKSAVE_NAME), u32::MAX, false);
 }
 
