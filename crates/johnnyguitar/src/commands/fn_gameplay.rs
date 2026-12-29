@@ -2,8 +2,10 @@
 //! extra accuracy multiplier for an actor, an actor base, a combat style or a faction
 //! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]) and the per-mod save
 //! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]), the crime-or-enemy
-//! test of a reference (`IsCrimeOrEnemy`), the stealing alarm of a container (`SendStealingAlarm`)
-//! and the Pip-Boy toggle (`TogglePipBoy`).
+//! test of a reference (`IsCrimeOrEnemy`), the stealing alarm of a container (`SendStealingAlarm`),
+//! the Pip-Boy toggle (`TogglePipBoy`) and the two highlight forwarders of the game's
+//! `HighlightBodyPart`/`DeactivateAllHighlights` script functions (`HighlightBodyPartAlt`,
+//! `DeactivateAllHighlightsAlt`).
 
 use super::{console_echo, Handlers};
 use crate::systems::{disabled_saves, npc_accuracy};
@@ -18,6 +20,8 @@ pub static COMMANDS: Handlers = &[
     (IS_CRIME_OR_ENEMY, is_crime_or_enemy, None),
     (SEND_STEALING_ALARM, send_stealing_alarm, None),
     (TOGGLE_PIP_BOY, toggle_pip_boy, None),
+    (HIGHLIGHT_BODY_PART_ALT, highlight_body_part_alt, None),
+    (DEACTIVATE_ALL_HIGHLIGHTS_ALT, deactivate_all_highlights_alt, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
@@ -26,6 +30,8 @@ pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
 pub(crate) const IS_CRIME_OR_ENEMY: u32 = 0x31a5;
 pub(crate) const SEND_STEALING_ALARM: u32 = 0x3199;
 pub(crate) const TOGGLE_PIP_BOY: u32 = 0x3109;
+pub(crate) const HIGHLIGHT_BODY_PART_ALT: u32 = 0x317a;
+pub(crate) const DEACTIVATE_ALL_HIGHLIGHTS_ALT: u32 = 0x317b;
 
 /// The form types (`TESForm +4`) the command sorts a form by: `TESNPC`, `TESCreature`,
 /// `TESCombatStyle`, `TESFaction`.
@@ -313,6 +319,31 @@ fn toggle_pip_boy(e: &mut Engine, w: &[u32]) -> Ret {
     }
     a.set_result(e, 1.0);
     handled(true)
+}
+
+// The address `Cmd_HighLightBodyPartAlt_Execute` forwards to (JohnnyGuitar's fn_gameplay.cpp):
+/// the game's `HighlightBodyPart` script function (`005BB570`, translated in
+/// `engine-fallout-script`, registered at its address).
+const HIGHLIGHT_BODY_PART: u32 = 0x005b_b570;
+/// The game's `DeactivateAllHighlights` script function (`005BB6C0`, translated in
+/// `engine-fallout-script`, registered at its address).
+const DEACTIVATE_ALL_HIGHLIGHTS: u32 = 0x005b_b6c0;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_HighLightBodyPartAlt_Execute.
+/// A pure forward to the game's `HighlightBodyPart` script function (`005BB570`): the call's eight
+/// words go to it as they are — xNVSE's `COMMAND_ARGS` and the function's `ScriptArgs` are the
+/// same eight words in the same order — and the result is its bool.
+fn highlight_body_part_alt(e: &mut Engine, w: &[u32]) -> Ret {
+    handled(e.call(HIGHLIGHT_BODY_PART, w).bool())
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_DeactivateAllHighlightsAlt_Execute.
+/// The same forward to the game's `DeactivateAllHighlights` script function (`005BB6C0`), with the
+/// same eight words and the same bool result.
+fn deactivate_all_highlights_alt(e: &mut Engine, w: &[u32]) -> Ret {
+    handled(e.call(DEACTIVATE_ALL_HIGHLIGHTS, w).bool())
 }
 
 #[cfg(test)]

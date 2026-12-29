@@ -475,3 +475,73 @@ fn another_mode_or_no_manager_does_nothing() {
     let (_, result) = call(&mut e, TOGGLE_PIP_BOY, &[]);
     assert_eq!(result, 0.0);
 }
+
+/// The opcode is its slot's command.
+#[test]
+fn highlight_body_part_alt_opcode_is_its_slot() {
+    let slot = crate::table::slot(HIGHLIGHT_BODY_PART_ALT).unwrap();
+    assert_eq!(slot.name, "HighlightBodyPartAlt");
+}
+
+/// HighlightBodyPartAlt forwards the call's eight words to the game's `HighlightBodyPart`
+/// (`005BB570`) as they are and answers its bool: the words it records are the call's words,
+/// and the handler's `al` follows the function's answer.
+#[test]
+fn highlight_body_part_alt_forwards_to_the_game_function() {
+    let (mut e, _) = engine(true);
+    let forwarded = Rc::new(RefCell::new(Vec::new()));
+    let answer = Rc::new(RefCell::new(1u32));
+    let (f, a) = (forwarded.clone(), answer.clone());
+    e.register_double(HIGHLIGHT_BODY_PART, move |_, w| {
+        f.borrow_mut().extend_from_slice(w);
+        (*a.borrow()).into_ret()
+    });
+    let mut words = line(&mut e, HIGHLIGHT_BODY_PART_ALT, &[num(1.5)]);
+    words[2] = 0x0010_0000;
+    let record = nvse::table::record_of(&e, HIGHLIGHT_BODY_PART_ALT);
+    let execute = e.mem.u32(record + 0x18);
+    let ok = e.call(execute, &words).eax & 0xff;
+    assert_eq!(ok, 1);
+    assert_eq!(*forwarded.borrow(), words.to_vec());
+    *answer.borrow_mut() = 0;
+    let ok = e.call(execute, &words).eax & 0xff;
+    assert_eq!(ok, 0);
+    let mut expected = words.to_vec();
+    expected.extend_from_slice(&words);
+    assert_eq!(*forwarded.borrow(), expected);
+}
+
+/// The opcode is its slot's command.
+#[test]
+fn deactivate_all_highlights_alt_opcode_is_its_slot() {
+    let slot = crate::table::slot(DEACTIVATE_ALL_HIGHLIGHTS_ALT).unwrap();
+    assert_eq!(slot.name, "DeactivateAllHighlightsAlt");
+}
+
+/// DeactivateAllHighlightsAlt forwards the call's eight words to the game's
+/// `DeactivateAllHighlights` (`005BB6C0`) as they are and answers its bool, like
+/// HighlightBodyPartAlt.
+#[test]
+fn deactivate_all_highlights_alt_forwards_to_the_game_function() {
+    let (mut e, _) = engine(true);
+    let forwarded = Rc::new(RefCell::new(Vec::new()));
+    let answer = Rc::new(RefCell::new(1u32));
+    let (f, a) = (forwarded.clone(), answer.clone());
+    e.register_double(DEACTIVATE_ALL_HIGHLIGHTS, move |_, w| {
+        f.borrow_mut().extend_from_slice(w);
+        (*a.borrow()).into_ret()
+    });
+    let mut words = line(&mut e, DEACTIVATE_ALL_HIGHLIGHTS_ALT, &[num(1.5)]);
+    words[2] = 0x0010_0000;
+    let record = nvse::table::record_of(&e, DEACTIVATE_ALL_HIGHLIGHTS_ALT);
+    let execute = e.mem.u32(record + 0x18);
+    let ok = e.call(execute, &words).eax & 0xff;
+    assert_eq!(ok, 1);
+    assert_eq!(*forwarded.borrow(), words.to_vec());
+    *answer.borrow_mut() = 0;
+    let ok = e.call(execute, &words).eax & 0xff;
+    assert_eq!(ok, 0);
+    let mut expected = words.to_vec();
+    expected.extend_from_slice(&words);
+    assert_eq!(*forwarded.borrow(), expected);
+}
