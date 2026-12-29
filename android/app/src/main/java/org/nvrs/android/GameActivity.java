@@ -38,6 +38,7 @@ public final class GameActivity extends NativeActivity {
     private static PlayerDataTree playerData;
     private static GameDocumentTree gameFiles;
     private Dialog consoleDialog;
+    private ConsoleSuggestions consoleSuggestions;
     private Dialog textDialog;
     private EditText gameText;
     private long textSession;
@@ -211,7 +212,7 @@ public final class GameActivity extends NativeActivity {
     }
 
     // A separate window keeps the IME from resizing the NativeActivity surface.
-    public void setConsoleEditor(boolean open, int maxLength) {
+    public void setConsoleEditor(boolean open, int maxLength, String catalog) {
         if (!open) {
             dismissConsoleEditor();
             return;
@@ -224,16 +225,26 @@ public final class GameActivity extends NativeActivity {
 
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setBackground(Page.box(this, Color.argb(244, 16, 12, 5), Page.AMBER_DIM, 2));
+        int padding = Page.dp(this, 10);
+        content.setPadding(padding, padding, padding, padding);
+
+        if (consoleSuggestions == null) consoleSuggestions = new ConsoleSuggestions(catalog);
+        ConsoleInput command = new ConsoleInput(this, consoleSuggestions, maxLength);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, -2);
+        barLp.bottomMargin = Page.dp(this, 6);
+        content.addView(command.bar, barLp);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(Page.box(this, Color.argb(244, 16, 12, 5), Page.AMBER_DIM, 2));
-        int padding = Page.dp(this, 10);
-        row.setPadding(padding, padding, padding, padding);
-
-        EditText command = new EditText(this);
+        content.addView(row);
         command.setSingleLine(true);
         command.setHint("Console command");
-        command.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        command.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        // Keep commands readable while suppressing keyboard predictions and autocorrection.
+        command.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         command.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         Page.styleInput(this, command);
@@ -256,7 +267,7 @@ public final class GameActivity extends NativeActivity {
         closeLp.setMarginStart(Page.dp(this, 6));
         row.addView(close, closeLp);
 
-        dialog.setContentView(row);
+        dialog.setContentView(content);
         dialog.setCanceledOnTouchOutside(false);
 
         configureEditorWindow(dialog);
@@ -426,6 +437,7 @@ public final class GameActivity extends NativeActivity {
             command.setError("Console is busy or closing. Try again.");
             return;
         }
+        consoleSuggestions.remember(line);
         command.setText("");
         // Leave the field open for the next command, but uncover the game's output.
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(), 0);

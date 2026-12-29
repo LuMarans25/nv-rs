@@ -121,7 +121,7 @@ fn run_game(data: PathBuf, documents: PathBuf, folder: PathBuf) -> ! {
         host::end_process(end.status());
     }));
     game.end_if_main_ended();
-    engine_platform::console_editor::set_gesture_enabled(console_allowed);
+    engine_platform::console_editor::configure(&game.engine, console_allowed);
     let mut away = 0;
     loop {
         if d3d9_wgpu::is_suspended() {

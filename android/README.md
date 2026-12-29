@@ -129,6 +129,8 @@ The Android keyboard opens automatically for the player-name prompt and other te
 
 To bring up the console and keyboard, double-tap near the **top center** of the screen, a little below the edge, or double-click the same spot with the Android cursor. This works during gameplay and from the pause menu.
 
+Type the start of a command or alias and swipe the suggestion bar above the console input sideways to see matches. For example, type `pla`, tap **player.**, then tap **AddItem**. Tapping a suggestion edits the line without running it. Enter any arguments yourself, then tap **Run** or the keyboard’s **Go** key. With the field empty, **Recent** shows up to 16 distinct commands submitted during this session.
+
 To disable the gesture, set `bAllowConsole=0` under `[Interface]` in your Player data's `Fallout.ini`.
 
 ## Player data
