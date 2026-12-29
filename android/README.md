@@ -43,7 +43,9 @@ This effect reuses the rendered image and world depth, not two cameras. Edges, t
 
 With no physical controller connected, the on-screen controls act as an Xbox controller. Connect a controller to hide them; disconnect it to bring them back.
 
-In **Settings -> Touch controls -> Edit touch layout**, drag a control to move it, or select it and use **- / +** to resize it. **L3** is Sneak with the default bindings. The D-pad moves as one piece. Tap empty space to deselect a control and return to the menu. Tap empty space again to hide or show the menu. Choose **Save** to keep your changes, **Cancel** to discard them, or **Reset** then **Save** to restore the preset.
+In **Settings -> Touch controls -> Edit touch layout**, drag a control to move it, or select it and use **- / +** to resize it. When its center approaches another control’s row or column, it snaps into alignment. Dashed amber lines show the alignment while you drag. Drag a little farther to release the snap. **L3** is Sneak with the default bindings. The D-pad moves as one piece. Tap empty space to deselect a control and return to the menu. Tap empty space again to hide or show the menu. Choose **Save** to keep your changes, **Cancel** to discard them, or **Reset** then **Save** to restore the preset.
+
+With no control selected, tap **Add key** to place an extra on-screen button for a keyboard key (letters, numbers, F1-F12, arrows, Space, Enter, Tab, Escape, modifiers and common punctuation). This is for mods that listen for a keyboard key, such as **N** for a night-vision mod. Select the button to drag, resize, **Change key**, or **Remove** it. Key buttons send DirectInput keys to the game like a keyboard while keeping the virtual controller and touch controls active; they are hidden when a physical controller is connected, and the layout editor supports up to 12 of them.
 
 Tap the **Move** stick to set the gameplay movement dead zone (0-50%). The default, 24%, preserves the game's original response. Tap **Look** to adjust horizontal and vertical swipe sensitivity independently (25-250%, default 100%). These sliders don't change menu navigation or physical controllers. **Reset stick** restores the selected stick's position, size and sliders. Tap **Save** to keep the changes.
 
@@ -64,7 +66,7 @@ When gyro mode is not **Off**, each gyro axis has its own sensitivity (25-500%) 
 
 Connecting a controller keeps the selected gyro mode. The **phone's** gyro adds to the right stick; it does not read a controller's motion sensors. For continuous motion aiming, select **Always on**. Gyro is inactive in menus, the Pip-Boy, the console and while typing. Changes apply on the next Play.
 
-The layout, opacity, stick tuning, gyro and menu-tap settings are saved in **`nv-rs-touch-layout.ini`** in your **Player data** folder. Copy that file to another device's Player data folder to transfer your controls. After reinstalling, select the same folder to use them again. On upgrade, opening Settings or starting Play imports your previous device settings once, unless the folder already has a touch INI.
+The layout, opacity, stick tuning, gyro and menu-tap settings are saved in **`nv-rs-touch-layout.ini`** in your **Player data** folder; custom key buttons are saved under `Keys=` in that file. Copy that file to another device's Player data folder to transfer your controls. After reinstalling, select the same folder to use them again. On upgrade, opening Settings or starting Play imports your previous device settings once, unless the folder already has a touch INI.
 
 - **Move:** touch and drag in the lower left or on the Move stick. The stick centres where your thumb lands.
 - **Look:** swipe across the right half, starting outside a button. Stop moving your thumb to stop turning.

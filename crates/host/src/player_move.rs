@@ -1685,11 +1685,13 @@ impl crate::Host {
         let frame = self.movement.main_frames;
         // The real game window's keyboard (a backend drawing it, every system) holds keys too, unless a
         // script drives the run ([`real_input_reaches_game`]).
-        let window_keys = if real_input_reaches_game() {
-            engine_platform::d3d9real::held_keys()
+        let (window_keys, _touch_keys) = if real_input_reaches_game() {
+            engine_platform::d3d9real::held_keys_with_touch()
         } else {
-            [false; 256]
+            ([false; 256], [false; 256])
         };
+        #[cfg(target_os = "android")]
+        self.engine.touch_keys.stage(&_touch_keys);
         for code in 0..=255u8 {
             let scripted = script
                 .iter()

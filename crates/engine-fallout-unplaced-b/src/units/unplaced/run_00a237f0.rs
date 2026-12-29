@@ -626,8 +626,16 @@ pub fn fn_00a24560(e: &mut Engine, this: Ptr<Controls>, device: i32, key: u8, mo
 /// 0x1c are fixed keys: 0x1c is key 1 (or gamepad 6 with a gamepad), 0x1d is
 /// key 0x29, 0x1e is key 0xb7, each asked in mode 1.
 pub fn fn_00a24660(e: &mut Engine, this: Ptr<Controls>, control: i32, mode: u32) -> i32 {
+    let gamepad = e.mem.u8(GAMEPAD_ACTIVE) != 0;
+    // Android key buttons can supplement the active pad without changing the input mode.
+    let touch = gamepad
+        && e.touch_binding(control, || binding(e, this, 0, control))
+            .is_some_and(|key| {
+                let mode = if control >= 0x1c { 1 } else { mode };
+                e.call(0x00a2_4180, &args![this, key, mode]).bool()
+            });
     if control >= 0x1c {
-        if e.mem.u8(GAMEPAD_ACTIVE) == 0 {
+        if !gamepad {
             match control {
                 0x1c => {
                     if e.call(0x00a2_4180, &args![this, 1, 1]).bool()
@@ -640,15 +648,18 @@ pub fn fn_00a24660(e: &mut Engine, this: Ptr<Controls>, control: i32, mode: u32)
                 0x1e => return i32::from(e.call(0x00a2_4180, &args![this, 0xb7, 1]).bool()),
                 _ => {}
             }
-        } else if control == 0x1c && e.call(0x00a2_3e10, &args![this, 6, 1]).bool() {
+        } else if touch || (control == 0x1c && e.call(0x00a2_3e10, &args![this, 6, 1]).bool()) {
             return 1;
         }
         return 0;
     }
     let mut total = 0i32;
-    if e.mem.u8(GAMEPAD_ACTIVE) != 0 {
+    if gamepad {
         let key = e.mem.u8(field_addr(this, GAMEPAD_BINDINGS, control));
         total = e.call(0x00a2_4560, &args![this, 3, key, mode]).i32();
+        if touch {
+            total = 1;
+        }
     } else {
         for device in 0..2 {
             let key = binding(e, this, device, control);
@@ -1667,6 +1678,42 @@ mod tests {
         assert_eq!(fn_00a24660(&mut e, this, 5, 0), 1);
         e.mem.set_u16(GAMEPAD_BUTTONS, 0);
         assert_eq!(fn_00a24660(&mut e, this, 5, 0), 0);
+    }
+
+    #[test]
+    fn touch_f5_uses_the_quicksave_binding_alongside_the_pad() {
+        let mut e = engine();
+        let this = unbound(&mut e);
+        gamepad(&mut e);
+        let f5 = 0x3f;
+        let quicksave = 0x19;
+        set_binding(&mut e, this, 0, quicksave, f5);
+        set_binding(&mut e, this, 3, 5, 6);
+        e.mem.set_u16(GAMEPAD_BUTTONS, 0x10);
+        e.mem
+            .set_u8(this.addr() + KEYBOARD_STATE + u32::from(f5), 0x80);
+        // A physical key alone does not override pad selection.
+        assert_eq!(fn_00a24660(&mut e, this, quicksave, 1), 0);
+        let mut tap = [false; 256];
+        tap[usize::from(f5)] = true;
+        e.touch_keys.stage(&tap);
+        e.touch_keys.poll();
+        // The player reads the previous poll even after the host stages the next frame.
+        e.touch_keys.stage(&[false; 256]);
+        assert_eq!(fn_00a24660(&mut e, this, quicksave, 1), 1);
+        assert_eq!(fn_00a24660(&mut e, this, 5, 0), 1);
+        set_binding(&mut e, this, 0, quicksave, 0x40);
+        assert_eq!(fn_00a24660(&mut e, this, quicksave, 1), 0);
+        set_binding(&mut e, this, 0, quicksave, f5);
+        e.mem
+            .set_u8(this.addr() + KEYBOARD_STATE_PREVIOUS + u32::from(f5), 0x80);
+        e.mem
+            .set_u8(this.addr() + KEYBOARD_STATE + u32::from(f5), 0);
+        e.touch_keys.poll();
+        assert_eq!(fn_00a24660(&mut e, this, quicksave, 1), 0);
+        assert_eq!(fn_00a24660(&mut e, this, quicksave, 2), 1);
+        e.touch_keys.poll();
+        assert_eq!(fn_00a24660(&mut e, this, quicksave, 2), 0);
     }
 
     #[test]

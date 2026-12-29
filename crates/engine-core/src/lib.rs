@@ -97,6 +97,7 @@ pub mod sync_direct;
 pub mod texture_ahead;
 pub mod thread_cpu;
 pub mod thread_host;
+pub mod touch_keys;
 pub mod typed;
 pub mod types;
 pub mod units;

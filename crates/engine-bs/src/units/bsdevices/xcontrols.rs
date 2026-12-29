@@ -111,6 +111,8 @@ pub fn poll_with_pad_selection(
         );
         let keyboard = e.mem.u32(base + KEYBOARD);
         read_device(e, keyboard, base + KEYBOARD_STATE, KEYBOARD_STATE_SIZE);
+        #[cfg(any(target_os = "android", test))]
+        e.touch_keys.poll();
     }
     if e.mem.u32(base + MOUSE) != 0 {
         e.call(

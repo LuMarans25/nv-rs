@@ -80,8 +80,10 @@ jobs:
           classes=$(mktemp -d)
           sources=android/app/src/main/java/org/nvrs/android
           javac -d "$classes" "$sources/PlayerDataPaths.java" android/tests/PlayerDataPathsTest.java \
-            "$sources/TouchSettings.java" android/tests/TouchSettingsTest.java
+            "$sources/TouchSettings.java" android/tests/TouchSettingsTest.java \
+            "$sources/TouchAlignment.java" android/tests/TouchAlignmentTest.java
           java -cp "$classes" org.nvrs.android.PlayerDataPathsTest
           java -cp "$classes" org.nvrs.android.TouchSettingsTest
+          java -cp "$classes" org.nvrs.android.TouchAlignmentTest
       - name: Check the workspace for Android
         run: cargo check --locked --target aarch64-linux-android --workspace
