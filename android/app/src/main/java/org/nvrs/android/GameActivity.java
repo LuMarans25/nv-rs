@@ -10,6 +10,7 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -18,11 +19,13 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -38,6 +41,7 @@ public final class GameActivity extends NativeActivity {
     private static PlayerDataTree playerData;
     private static GameDocumentTree gameFiles;
     private Dialog consoleDialog;
+    private ConsoleSuggestions consoleSuggestions;
     private Dialog textDialog;
     private EditText gameText;
     private long textSession;
@@ -211,7 +215,7 @@ public final class GameActivity extends NativeActivity {
     }
 
     // A separate window keeps the IME from resizing the NativeActivity surface.
-    public void setConsoleEditor(boolean open, int maxLength) {
+    public void setConsoleEditor(boolean open, int maxLength, String catalog) {
         if (!open) {
             dismissConsoleEditor();
             return;
@@ -224,16 +228,31 @@ public final class GameActivity extends NativeActivity {
 
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setGravity(Gravity.TOP | Gravity.RIGHT);
+        panel.setBackground(Page.box(this, Color.argb(244, 16, 12, 5), Page.AMBER_DIM, 2));
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int side = Page.dp(this, 24);
+        int vertical = Page.dp(this, 10);
+        panel.setPadding(side, 0, side, 0);
+        content.setPadding(0, vertical, 0, vertical);
+        panel.addView(content, new LinearLayout.LayoutParams(0, -2, 1));
+
+        if (consoleSuggestions == null) consoleSuggestions = new ConsoleSuggestions(catalog);
+        ConsoleInput command = new ConsoleInput(this, consoleSuggestions, maxLength);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, -2);
+        barLp.bottomMargin = Page.dp(this, 6);
+        content.addView(command.bar, barLp);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(Page.box(this, Color.argb(244, 16, 12, 5), Page.AMBER_DIM, 2));
-        int padding = Page.dp(this, 10);
-        row.setPadding(padding, padding, padding, padding);
-
-        EditText command = new EditText(this);
+        content.addView(row);
         command.setSingleLine(true);
         command.setHint("Console command");
-        command.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        command.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        // Keep commands readable while suppressing keyboard predictions and autocorrection.
+        command.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         command.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         Page.styleInput(this, command);
@@ -256,10 +275,54 @@ public final class GameActivity extends NativeActivity {
         closeLp.setMarginStart(Page.dp(this, 6));
         row.addView(close, closeLp);
 
-        dialog.setContentView(row);
+        int size = Page.dp(this, 48);
+        ImageButton toggle = new ImageButton(this);
+        toggle.setBackground(null);
+        toggle.setPadding(0, 0, 0, 0);
+        toggle.setScaleType(ImageButton.ScaleType.CENTER);
+        toggle.setImageResource(R.drawable.ic_console_collapse);
+        toggle.setColorFilter(Page.AMBER_BRIGHT);
+        toggle.setContentDescription("Collapse console input");
+        panel.addView(toggle, new LinearLayout.LayoutParams(size, size));
+        dialog.setContentView(panel);
         dialog.setCanceledOnTouchOutside(false);
-
         configureEditorWindow(dialog);
+        Window window = dialog.getWindow();
+        window.setGravity(Gravity.BOTTOM | Gravity.RIGHT);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            if (Build.VERSION.SDK_INT >= 30) {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                // Let WindowManager lift the dialog above the IME. The floating dialog's
+                // decor must not apply the landscape cutout again inside that frame.
+                params.setFitInsetsTypes(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                params.setFitInsetsSides(WindowInsets.Side.TOP | WindowInsets.Side.BOTTOM);
+                window.getDecorView().setOnApplyWindowInsetsListener((view, insets) -> WindowInsets.CONSUMED);
+            } else {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            window.setAttributes(params);
+        }
+        toggle.setOnClickListener(v -> {
+            // Dismissing the dialog would close the game console and lose the draft.
+            boolean collapse = content.getVisibility() == View.VISIBLE;
+            if (collapse) {
+                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(), 0);
+                command.clearFocus();
+            }
+            content.setVisibility(collapse ? View.GONE : View.VISIBLE);
+            toggle.setRotation(collapse ? 180 : 0);
+            toggle.setContentDescription(collapse ? "Expand console input" : "Collapse console input");
+            // When collapsed, move the whole button inward instead of padding its background.
+            int inset = collapse ? 0 : side;
+            panel.setPadding(inset, 0, inset, 0);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.width = collapse ? size : WindowManager.LayoutParams.MATCH_PARENT;
+            params.x = collapse ? side : 0;
+            params.y = collapse ? vertical : 0;
+            window.setAttributes(params);
+            if (!collapse) command.requestFocus();
+        });
         run.setOnClickListener(v -> submitConsoleLine(command, maxLength));
         close.setOnClickListener(v -> dialog.dismiss());
         command.setOnEditorActionListener(submitOn(EditorInfo.IME_ACTION_GO,
@@ -408,7 +471,7 @@ public final class GameActivity extends NativeActivity {
         dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT);
         field.post(() -> {
-            if (resumed && (consoleDialog == dialog || textDialog == dialog)) {
+            if (resumed && field.isShown() && (consoleDialog == dialog || textDialog == dialog)) {
                 getSystemService(InputMethodManager.class).showSoftInput(field,
                         InputMethodManager.SHOW_IMPLICIT);
             }
@@ -426,6 +489,7 @@ public final class GameActivity extends NativeActivity {
             command.setError("Console is busy or closing. Try again.");
             return;
         }
+        consoleSuggestions.remember(line);
         command.setText("");
         // Leave the field open for the next command, but uncover the game's output.
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(command.getWindowToken(), 0);

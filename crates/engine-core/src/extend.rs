@@ -61,6 +61,16 @@ pub mod controls_alt {
     pub const ALL: u32 = 0xffff;
 }
 
+/// JohnnyGuitar 5.28 `DisabledSaves.hpp`: flags shared by `ToggleDisableSaves` and the save sites.
+pub mod save_flags {
+    pub const NORMAL: u32 = 1;
+    pub const AUTO: u32 = 1 << 1;
+    pub const SYSTEM: u32 = 1 << 2;
+    pub const FORCED: u32 = 1 << 3;
+    pub const QUICK: u32 = 1 << 4;
+    pub const ALL: u32 = NORMAL | AUTO | SYSTEM | FORCED | QUICK;
+}
+
 /// The bits of [`Engine::jip_patches`]: which of JIP LN NVSE's game patches (its changes to the
 /// game's own code: `InitGamePatches`, `SetOptionalPatch`, `InitJIPHooks`' plain patches,
 /// `internal/patches_game.h` and `internal/hooks.h` (JIP LN NVSE); step 3.9) are on. A seam of a
@@ -119,21 +129,25 @@ pub enum Owner {
     /// JohnnyGuitar NVSE built in (`crates/johnnyguitar`): xNVSE loads its plugins by DLL name, so
     /// `johnnyguitarnvse.dll` after `jip_nvse.dll`.
     JohnnyGuitar,
+    /// ShowOff NVSE built in (`crates/showoff`): xNVSE loads its plugins by DLL name, so
+    /// `ShowOffNVSE.dll` after `johnnyguitarnvse.dll`.
+    ShowOff,
     /// UI Organizer built in (`crates/uio`): xNVSE loads its plugins by DLL name, so
-    /// `ui_organizer.dll` after `jip_nvse.dll`.
+    /// `ui_organizer.dll` after `jip_nvse.dll` (and `ShowOffNVSE.dll`).
     Uio,
 }
 
 impl Owner {
-    /// Its place in the order: rows, then `nvse`, then `jip`, `johnnyguitar` and `uio`
-    /// (the plugins' DLL names in order).
+    /// Its place in the order: rows, then `nvse`, then `jip`, `johnnyguitar`, `showoff` and
+    /// `uio` (the plugins' DLL names in order).
     const fn rank(self) -> u8 {
         match self {
             Owner::Row(_) => 0,
             Owner::Nvse => 1,
             Owner::Jip => 2,
             Owner::JohnnyGuitar => 3,
-            Owner::Uio => 4,
+            Owner::ShowOff => 4,
+            Owner::Uio => 5,
         }
     }
 
@@ -143,6 +157,7 @@ impl Owner {
             (Owner::Nvse, Owner::Nvse)
             | (Owner::Jip, Owner::Jip)
             | (Owner::JohnnyGuitar, Owner::JohnnyGuitar)
+            | (Owner::ShowOff, Owner::ShowOff)
             | (Owner::Uio, Owner::Uio) => true,
             _ => false,
         }
@@ -1149,8 +1164,10 @@ const fn check_areas(main: &[Entry], areas: &[&[Entry]]) {
             let row = area[i];
             assert!(
                 row.owners.len() == 1
-                    && (row.owners[0].same(Owner::Jip) || row.owners[0].same(Owner::JohnnyGuitar)),
-                "an area row has one owner (JIP or JohnnyGuitar); a seam shared with another owner is a main row"
+                    && (row.owners[0].same(Owner::Jip)
+                        || row.owners[0].same(Owner::JohnnyGuitar)
+                        || row.owners[0].same(Owner::ShowOff)),
+                "an area row has one owner (JIP, JohnnyGuitar or ShowOff); a seam shared with another owner is a main row"
             );
             let mut j = 0;
             while j < main.len() {
@@ -1417,6 +1434,11 @@ impl Default for ScriptTables {
         ScriptTables::EXE
     }
 }
+
+/// The host installs this lock-free slot before starting game threads. LoadFaceGenModel
+/// must release the part lock early only with the matching model-map fix.
+#[derive(Default)]
+pub struct PartLockBeforeFaceGen;
 
 /// The pad sticks' dead zones as FalloutNV.exe's code reads them.
 ///

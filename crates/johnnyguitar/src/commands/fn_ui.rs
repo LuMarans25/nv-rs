@@ -1,7 +1,7 @@
-//! `JG/functions/fn_ui.cpp` (JohnnyGuitar NVSE 5.28), the interface setters built so far: a map
-//! marker's own icon (`SetCustomMapMarkerIcon`, [`crate::systems::marker_icons`]) and a
-//! reputation's icon per tier (`SetCustomReputationChangeIcon`,
-//! [`crate::systems::reputation_icons`]).
+//! `JG/functions/fn_ui.cpp` (JohnnyGuitar NVSE 5.28), the interface functions built so far: a map
+//! marker's own icon (`SetCustomMapMarkerIcon`, [`crate::systems::marker_icons`]), the player's
+//! custom map marker (`GetCustomMapMarker`), and a reputation's icon per tier
+//! (`SetCustomReputationChangeIcon`, [`crate::systems::reputation_icons`]).
 
 use super::{console_echo, Handlers};
 use crate::systems::{marker_icons, reputation_icons};
@@ -13,17 +13,23 @@ use nvse::{handled, CommandArgs};
 pub static COMMANDS: Handlers = &[
     (SET_CUSTOM_MAP_MARKER_ICON, set_custom_map_marker_icon, None),
     (SET_CUSTOM_REPUTATION_CHANGE_ICON, set_custom_reputation_change_icon, None),
+    (GET_CUSTOM_MAP_MARKER, get_custom_map_marker, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
 pub(crate) const SET_CUSTOM_MAP_MARKER_ICON: u32 = 0x3150;
 pub(crate) const SET_CUSTOM_REPUTATION_CHANGE_ICON: u32 = 0x31d8;
+pub(crate) const GET_CUSTOM_MAP_MARKER: u32 = 0x3136;
 
 /// `MAX_PATH`: the commands' path buffers.
 const MAX_PATH: usize = 260;
 /// The vtables `IS_TYPE` compares: `BGSListForm` (`kVtbl_BGSListForm`) and `TESReputation`.
 pub(crate) const LIST_VTABLE: u32 = 0x0103_34b4;
 pub(crate) const REPUTATION_VTABLE: u32 = 0x0104_ba24;
+/// `PlayerCharacter::GetSingleton` (`*011DEA3C`) and its custom map marker's function
+/// (`0077A400`, `thiscall` on the player: the reference, or none).
+const PLAYER: u32 = 0x011d_ea3c;
+const PLAYER_MARKER: u32 = 0x0077_a400;
 /// `TESForm::IsReference` (vtable +0xF0); a reference's base (+0x20) and the map marker static's
 /// form id (`IsMapMarker` compares the base's with 0x10); a reference's extra list's presence bits
 /// (+0x44 +8) and `ExtraMapMarker`'s type (0x2C); a form list's list (`BGSListForm::kList`, +0x18).
@@ -107,6 +113,22 @@ fn set_custom_reputation_change_icon(e: &mut Engine, w: &[u32]) -> Ret {
     {
         reputation_icons::set(e, reputation, (tier - 1) as usize, &path);
         a.set_result(e, 1.0);
+    }
+    handled(true)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_ui.cpp:
+// Cmd_GetCustomMapMarker_Execute.
+/// The player's custom map marker's form id, or none (0: no marker reference or a failed read).
+fn get_custom_map_marker(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let player = e.mem.u32(PLAYER);
+    if player != 0 {
+        let marker = e.call(PLAYER_MARKER, &args![player]).u32();
+        if marker != 0 {
+            a.set_form_result(e, crate::systems::form_id(e, marker));
+        }
     }
     handled(true)
 }

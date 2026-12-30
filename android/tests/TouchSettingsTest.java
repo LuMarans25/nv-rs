@@ -56,6 +56,27 @@ public final class TouchSettingsTest {
         check(edited.menuTaps && edited.horizontal == 100 && edited.vertical == 135 && edited.deadZone == 50);
         check(edited.layout.equals(";;;0.8,0.5,1.2;;;;;;;;;;;"));
         check(edited.gyro.tuning().equals("0,200,150,0,0,0"));
+        String keyed = legacy + ";0.5,0.5,1,49;0.25,0.6,0.8,59";
+        TouchSettings withKeys = new TouchSettings(keyed, 100, 100, 24, true, 100, custom);
+        check(withKeys.layout.equals(keyed));
+        check(TouchSettings.keyCode("0.5,0.5,1,49") == 49);
+        check(TouchSettings.keyName(49).equals("N") && TouchSettings.keyName(59).equals("F1"));
+        byte[] keyedFile = withKeys.encode();
+        String keyedIni = new String(keyedFile, StandardCharsets.UTF_8);
+        check(keyedIni.contains("Keys=0.5,0.5,1,49;0.25,0.6,0.8,59\n"));
+        check(TouchSettings.decode(keyedFile).layout.equals(keyed));
+        String badKeys = legacy + ";0.5,0.5,1,49;bad;0.2,0.2,1,300;0.3,0.3,1,48;0.4,0.4,1,49";
+        check(new TouchSettings(badKeys, 100, 100, 24, true, 100, custom).layout
+                .equals(legacy + ";0.5,0.5,1,49;0.3,0.3,1,48;0.4,0.4,1,49"));
+        StringBuilder many = new StringBuilder(legacy);
+        for (int i = 0; i < TouchSettings.MAX_KEYS + 3; i++) many.append(';').append("0.5,0.5,1,").append(i + 1);
+        check(new TouchSettings(many.toString(), 100, 100, 24, true, 100, custom).layout
+                .split(";", -1).length == TouchSettings.CONTROLS.length + TouchSettings.MAX_KEYS);
+        for (int i = 0; i < TouchSettings.KEYS.length; i++) {
+            for (int j = i + 1; j < TouchSettings.KEYS.length; j++) {
+                check(TouchSettings.KEYS[i].code != TouchSettings.KEYS[j].code);
+            }
+        }
         System.out.println("Touch settings checks passed");
     }
 

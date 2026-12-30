@@ -137,7 +137,12 @@ public final class SnapshotTest {
             report.file("Data/Other.dll");
             report.file("Data/NVSE/Plugins/JohnnyGuitarNVSE.dll");
             report.file("Data/NVSE/Plugins/NVTF.dll. ");
-            for (String name : Arrays.asList("nvse_stewie_tweaks.DlL", "NVTF.dll", "Other.dll. ", "JohnnyGuitarNVSE.dll")) {
+            report.file("Data/NVSE/Plugins/ShowOffNVSE.DLL. ");
+            report.file("Data/NVSE/Plugins/ttw_nvse.dll");
+            check(report.details().contains("40 of 215") && report.details().contains("Vault 101 character editor")
+                    && report.details().contains("dependency warning"), "Explain partial ShowOff, TTW and Tweaks support");
+            for (String name : Arrays.asList("nvse_stewie_tweaks.DlL", "NVTF.dll", "Other.dll. ", "JohnnyGuitarNVSE.dll",
+                    "ShowOffNVSE.dll", "ttw_nvse.dll", "ROOGNVSE.dll")) {
                 try {
                     DllWarnings.checkInstall(name);
                     throw new AssertionError("Should reject " + name);
@@ -156,7 +161,7 @@ public final class SnapshotTest {
                     "Warnings use the published folder name");
             List<String> lines = new ArrayList<>();
             cached.log(lines::add);
-            check(lines.size() == 4 && lines.get(1).contains("Pack (2): Data/Other.dll"),
+            check(lines.size() == 6 && lines.get(1).contains("Pack (2): Data/Other.dll"),
                     "Cached Play logs actual paths, not dependencies");
             cached.replace("Pack (2)", new DllWarnings.Report());
             cached.save(files, "one");

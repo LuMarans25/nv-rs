@@ -3,6 +3,7 @@ package org.nvrs.android;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -24,6 +25,7 @@ import android.widget.Toast;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.function.IntConsumer;
 
 import static org.nvrs.android.TouchSettings.DEFAULT_DEAD;
 import static org.nvrs.android.TouchSettings.DEFAULT_GAIN;
@@ -33,35 +35,37 @@ public final class TouchLayoutActivity extends Activity {
     private static final int MOVE = 0, LOOK = 1;
     private static final String LAYOUT = "layout", HORIZONTAL = "swipeX", VERTICAL = "swipeY", DEAD = "moveDeadZone";
     private static final String[] NAMES = TouchSettings.CONTROLS;
+    private static final int GROUPS = NAMES.length, MAX_KEYS = TouchSettings.MAX_KEYS;
+    private static final int SLOTS = GROUPS + MAX_KEYS;
     private LauncherWork.Operation<TouchSettings> saving;
 
     // The same two alpha masks and draw list as the game, rendered here by Canvas.
     private static native byte[] atlas(int[] info);
     private static native int preview(String layout, float w, float h, float[] out, float[] draws);
     // Each group: x, y, half width, half height, corner radius, pixels per logical unit.
-    // The last four floats are the reserved console rectangle.
-    private static final int CONSOLE = NAMES.length * 6;
+    // Built-in groups come first, then custom key slots; the last four floats are the console.
+    private static final int CONSOLE = SLOTS * 6;
     private final float[] groups = new float[CONSOLE + 4];
-    private final String[] edits = new String[NAMES.length];
+    private final String[] edits = new String[GROUPS];
+    private final String[] keys = new String[MAX_KEYS];
     // Only non-negative selections are movable, resizable controls.
     private static final int NONE = -1, CONSOLE_HELP = -2;
     private int selected = NONE;
     private Editor editor;
     private ScrollView tools;
-    private LinearLayout moveOptions, lookOptions, menuActions;
+    private LinearLayout moveOptions, lookOptions, keyOptions, menuActions;
     private SeekBar horizontal, vertical, deadZone;
     private TextView selection;
-    private Button smaller, larger, save, resetStick;
+    private Button smaller, larger, save, resetStick, addKey;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         System.loadLibrary("nv_android_settings");
         TouchSettings saved = TouchStore.snapshot(getIntent());
         String layout = state == null ? saved.layout : state.getString(LAYOUT, saved.layout);
-        String[] parts = layout.split(";", -1);
-        Arrays.fill(edits, "");
-        System.arraycopy(parts, 0, edits, 0, Math.min(parts.length, edits.length));
+        loadLayout(layout);
         if (state != null) selected = state.getInt("selected", NONE);
+        if (selected >= GROUPS && selected - GROUPS >= keyCount()) selected = NONE;
 
         // Match the native surface, including its cutout policy. Tools never resize the pad.
         if (Build.VERSION.SDK_INT >= 28) {
@@ -121,16 +125,26 @@ public final class TouchLayoutActivity extends Activity {
             resetTuning(selected);
             editor.refresh();
         });
+        keyOptions = new LinearLayout(this);
+        keyOptions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams keyRow = new LinearLayout.LayoutParams(-1, Page.dp(this, 48));
+        keyRow.topMargin = Page.dp(this, 4);
+        panel.addView(keyOptions, keyRow);
+        action(keyOptions, "Change key", this::changeSelectedKey);
+        action(keyOptions, "Remove", this::removeSelectedKey);
+        addKey = action(panel, "Add key", this::addKey);
+        addKey.setContentDescription("Add keyboard key button");
         menuActions = new LinearLayout(this);
         LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, Page.dp(this, 48));
         row.topMargin = Page.dp(this, 4);
         panel.addView(menuActions, row);
         action(menuActions, "Cancel", this::finish);
         action(menuActions, "Reset", () -> Page.showDialog(this, Page.dialogBuilder(this, "Restore default layout?")
-                .setMessage("Resets positions, sizes, swipe sensitivity and dead zone. Tap Save to keep the defaults.")
+                .setMessage("Resets positions, sizes, custom key buttons, swipe sensitivity and dead zone. Tap Save to keep the defaults.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Reset", (dialog, which) -> {
                     selected = NONE;
                     Arrays.fill(edits, "");
+                    Arrays.fill(keys, "");
                     resetTuning(MOVE);
                     resetTuning(LOOK);
                     editor.refresh();
@@ -147,7 +161,7 @@ public final class TouchLayoutActivity extends Activity {
 
     private void saveLayout() {
         if (saving != null) return;
-        String layout = String.join(";", edits);
+        String layout = layoutText();
         int x = horizontal.getProgress(), y = vertical.getProgress(), dead = deadZone.getProgress();
         LauncherWork.Operation<TouchSettings> op = TouchStore.save(this, getIntent().getData(),
                 current -> new TouchSettings(layout, x, y, dead, current.menuTaps, current.opacity, current.gyro));
@@ -188,11 +202,80 @@ public final class TouchLayoutActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString(LAYOUT, String.join(";", edits));
+        state.putString(LAYOUT, layoutText());
         state.putInt("selected", selected);
         state.putInt(HORIZONTAL, horizontal.getProgress());
         state.putInt(VERTICAL, vertical.getProgress());
         state.putInt(DEAD, deadZone.getProgress());
+    }
+
+    private void loadLayout(String layout) {
+        Arrays.fill(edits, "");
+        Arrays.fill(keys, "");
+        String[] parts = layout.split(";", -1);
+        for (int i = 0; i < GROUPS && i < parts.length; i++) {
+            if (TouchSettings.valid(parts[i])) edits[i] = parts[i];
+        }
+        int count = 0;
+        for (int i = GROUPS; i < parts.length && count < MAX_KEYS; i++) {
+            if (TouchSettings.validKey(parts[i])) keys[count++] = parts[i];
+        }
+    }
+
+    private String layoutText() {
+        StringBuilder text = new StringBuilder(String.join(";", edits));
+        for (int i = 0; i < keyCount(); i++) text.append(';').append(keys[i]);
+        return text.toString();
+    }
+
+    private int keyCount() {
+        int count = 0;
+        while (count < MAX_KEYS && keys[count] != null && !keys[count].isEmpty()) count++;
+        return count;
+    }
+
+    private String slotName(int slot) {
+        if (slot < GROUPS) return NAMES[slot];
+        return TouchSettings.keyName(TouchSettings.keyCode(keys[slot - GROUPS]));
+    }
+
+    private void chooseKey(IntConsumer onPick) {
+        String[] items = new String[TouchSettings.KEYS.length];
+        for (int i = 0; i < items.length; i++) items[i] = TouchSettings.KEYS[i].name;
+        Page.showChoices(this, "Choose key", items, (dialog, which) ->
+                onPick.accept(TouchSettings.KEYS[which].code));
+    }
+
+    private void addKey() {
+        if (keyCount() >= MAX_KEYS) return;
+        chooseKey(code -> {
+            float[] spot = editor.freeKeySpot();
+            int index = keyCount();
+            keys[index] = spot[0] + "," + spot[1] + "," + spot[2] + "," + code;
+            selected = GROUPS + index;
+            editor.refresh();
+        });
+    }
+
+    private void changeSelectedKey() {
+        if (selected < GROUPS) return;
+        int index = selected - GROUPS;
+        String entry = keys[index];
+        chooseKey(code -> {
+            int comma = entry.lastIndexOf(',');
+            if (comma < 0) return;
+            keys[index] = entry.substring(0, comma + 1) + code;
+            editor.refresh();
+        });
+    }
+
+    private void removeSelectedKey() {
+        if (selected < GROUPS) return;
+        int index = selected - GROUPS, count = keyCount();
+        for (int i = index; i < count - 1; i++) keys[i] = keys[i + 1];
+        keys[count - 1] = "";
+        selected = NONE;
+        editor.refresh();
     }
 
     private int initial(Bundle state, String key, int fallback) {
@@ -254,6 +337,8 @@ public final class TouchLayoutActivity extends Activity {
         smaller.setVisibility(selected < 0 ? View.GONE : View.VISIBLE);
         larger.setVisibility(selected < 0 ? View.GONE : View.VISIBLE);
         menuActions.setVisibility(selected == NONE ? View.VISIBLE : View.GONE);
+        addKey.setVisibility(selected == NONE && keyCount() < MAX_KEYS ? View.VISIBLE : View.GONE);
+        keyOptions.setVisibility(selected >= GROUPS ? View.VISIBLE : View.GONE);
         moveOptions.setVisibility(selected == MOVE ? View.VISIBLE : View.GONE);
         lookOptions.setVisibility(selected == LOOK ? View.VISIBLE : View.GONE);
         resetStick.setVisibility(selected == MOVE || selected == LOOK ? View.VISIBLE : View.GONE);
@@ -265,8 +350,12 @@ public final class TouchLayoutActivity extends Activity {
         } else if (selected == NONE) {
             selection.setText("Drag to move\nTap empty space to toggle this menu");
         } else if (editor.unit > 0) {
-            String name = NAMES[selected];
-            selection.setText((name.equals("L3") ? "L3 · Sneak" : name) + "  " + editor.percent() + "%");
+            if (selected < GROUPS) {
+                String name = NAMES[selected];
+                selection.setText((name.equals("L3") ? "L3 · Sneak" : name) + "  " + editor.percent() + "%");
+            } else {
+                selection.setText("Key " + slotName(selected) + "  " + editor.percent() + "%");
+            }
         }
     }
 
@@ -296,11 +385,12 @@ public final class TouchLayoutActivity extends Activity {
 
     private final class Editor extends View {
         private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint guide = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TouchAlignment snapX = new TouchAlignment(0), snapY = new TouchAlignment(1);
         private final Rect source = new Rect();
         private final RectF target = new RectF();
         private final RectF consoleBounds = new RectF();
         private final Bitmap masks;
-        private final int tile;
         private final float[] draws;
         private int drawLength;
         private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
@@ -311,20 +401,27 @@ public final class TouchLayoutActivity extends Activity {
 
         Editor() {
             super(TouchLayoutActivity.this);
-            int[] info = new int[4];
+            int[] info = new int[3]; // Atlas width, height, maximum draw count.
             byte[] alpha = atlas(info);
             masks = Bitmap.createBitmap(info[0], info[1], Bitmap.Config.ALPHA_8);
             masks.copyPixelsFromBuffer(ByteBuffer.wrap(alpha));
-            tile = info[2];
-            draws = new float[info[3] * 9];
+            draws = new float[info[2] * 10];
             ink.setTextAlign(Paint.Align.CENTER);
             ink.setTypeface(Typeface.MONOSPACE);
+            guide.setColor(Page.AMBER_BRIGHT);
+            guide.setAlpha(170);
+            guide.setStyle(Paint.Style.STROKE);
         }
 
         @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
             w = width;
             h = height;
             unit = Math.min(h / 360, w / 480);
+            snapX.clear();
+            snapY.clear();
+            if (unit <= 0) return;
+            guide.setStrokeWidth(Math.max(1f, 0.6f * unit));
+            guide.setPathEffect(new DashPathEffect(new float[]{5 * unit, 3 * unit}, 0));
             refresh();
         }
 
@@ -333,17 +430,64 @@ public final class TouchLayoutActivity extends Activity {
         }
 
         void place(float x, float y, int percent) {
-            edits[selected] = Math.max(0, Math.min(1, x / w)) + "," + Math.max(0, Math.min(1, y / h))
-                    + "," + percent / 100f;
+            float nx = Math.max(0, Math.min(1, x / w));
+            float ny = Math.max(0, Math.min(1, y / h));
+            float scale = percent / 100f;
+            if (selected < GROUPS) {
+                edits[selected] = nx + "," + ny + "," + scale;
+            } else {
+                int index = selected - GROUPS;
+                String entry = keys[index];
+                if (entry.isEmpty()) return;
+                keys[index] = nx + "," + ny + "," + scale + entry.substring(entry.lastIndexOf(','));
+            }
             refresh();
         }
 
+        float[] freeKeySpot() {
+            if (unit <= 0) return new float[]{0.5f, 0.5f, 1f};
+            // Same base shape as the L3/R3 presets.
+            float halfW = 19 * unit, halfH = 14 * unit, gap = 4 * unit;
+            int active = GROUPS + keyCount();
+            float[][] candidates = {
+                    {0.5f, 0.5f}, {0.5f, 0.4f}, {0.5f, 0.6f}, {0.35f, 0.5f}, {0.65f, 0.5f},
+                    {0.3f, 0.4f}, {0.7f, 0.4f}, {0.3f, 0.6f}, {0.7f, 0.6f}};
+            for (float[] spot : candidates) {
+                float x = spot[0] * w, y = spot[1] * h;
+                if (!free(x, y, halfW, halfH, gap, active)) continue;
+                return new float[]{spot[0], spot[1], 1f};
+            }
+            for (int gy = 2; gy <= 8; gy++) {
+                for (int gx = 2; gx <= 8; gx++) {
+                    float nx = gx / 10f, ny = gy / 10f;
+                    if (free(nx * w, ny * h, halfW, halfH, gap, active))
+                        return new float[]{nx, ny, 1f};
+                }
+            }
+            return new float[]{0.5f, 0.5f, 1f};
+        }
+
+        private boolean free(float x, float y, float halfW, float halfH, float gap, int active) {
+            if (x - halfW < 4 * unit || x + halfW > w - 4 * unit
+                    || y - halfH < 4 * unit || y + halfH > h - 4 * unit) return false;
+            if (x + halfW + gap > groups[CONSOLE] && x - halfW - gap < groups[CONSOLE + 2]
+                    && y + halfH + gap > groups[CONSOLE + 1] && y - halfH - gap < groups[CONSOLE + 3])
+                return false;
+            for (int i = 0; i < active * 6; i += 6) {
+                if (Math.abs(x - groups[i]) < halfW + groups[i + 2] + gap
+                        && Math.abs(y - groups[i + 1]) < halfH + groups[i + 3] + gap)
+                    return false;
+            }
+            return true;
+        }
+
         private String conflict() {
-            for (int i = 0; i < CONSOLE; i += 6) {
-                for (int j = 0; j < CONSOLE; j += 6) {
+            int active = (GROUPS + keyCount()) * 6;
+            for (int i = 0; i < active; i += 6) {
+                for (int j = 0; j < active; j += 6) {
                     if (i != j && Math.abs(groups[i] - groups[j]) < groups[j + 2]
                             && Math.abs(groups[i + 1] - groups[j + 1]) < groups[j + 3])
-                        return "Separate " + NAMES[i / 6] + " and " + NAMES[j / 6];
+                        return "Separate " + slotName(i / 6) + " and " + slotName(j / 6);
                 }
             }
             return null;
@@ -351,7 +495,7 @@ public final class TouchLayoutActivity extends Activity {
 
         void refresh() {
             if (unit <= 0) return;
-            drawLength = preview(String.join(";", edits), w, h, groups, draws);
+            drawLength = preview(layoutText(), w, h, groups, draws);
             consoleBounds.set(groups[CONSOLE], groups[CONSOLE + 1], groups[CONSOLE + 2], groups[CONSOLE + 3]);
             String warning = conflict();
             save.setEnabled(warning == null);
@@ -381,8 +525,21 @@ public final class TouchLayoutActivity extends Activity {
             tools.setTranslationY(dy);
         }
 
+        private void endDrag() {
+            pointerId = -1;
+            dragging = false;
+            snapX.clear();
+            snapY.clear();
+            invalidate();
+        }
+
         @Override public boolean onTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_CANCEL) {
+                tools.setVisibility(VISIBLE);
+                endDrag();
+                return true;
+            }
             if (action == MotionEvent.ACTION_DOWN) pointerId = event.getPointerId(0);
             int pointer = event.findPointerIndex(pointerId);
             if (pointer < 0) return true;
@@ -395,7 +552,8 @@ public final class TouchLayoutActivity extends Activity {
                 startX = x;
                 startY = y;
                 double best = Double.MAX_VALUE;
-                for (int i = 0; i < CONSOLE; i += 6) {
+                int active = (GROUPS + keyCount()) * 6;
+                for (int i = 0; i < active; i += 6) {
                     float dx = x - groups[i], dy = y - groups[i + 1];
                     double distance = Math.hypot(dx, dy);
                     if (Math.abs(dx) <= groups[i + 2] + 6 * unit && Math.abs(dy) <= groups[i + 3] + 6 * unit
@@ -407,25 +565,34 @@ public final class TouchLayoutActivity extends Activity {
                     }
                 }
                 refresh();
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                tools.setVisibility(VISIBLE);
             } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP
                     || (action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == pointer)) {
                 dragging |= Math.hypot(x - startX, y - startY) > slop;
                 if (dragging && selected >= 0) {
                     tools.setVisibility(INVISIBLE);
-                    place(originX + x - startX, originY + y - startY, percent());
+                    // Always use the unsnapped drag delta so either axis can break free.
+                    int count = GROUPS + keyCount();
+                    float cx = snapX.snap(originX + (x - startX), unit, groups, count, selected);
+                    float cy = snapY.snap(originY + (y - startY), unit, groups, count, selected);
+                    place(cx, cy, percent());
+                    if (!snapX.aligned(groups[selected * 6])) snapX.clear();
+                    if (!snapY.aligned(groups[selected * 6 + 1])) snapY.clear();
                 }
                 if (action != MotionEvent.ACTION_MOVE) {
                     if (selected != NONE) tools.setVisibility(VISIBLE);
                     else if (!dragging) tools.setVisibility(menuWasOpen ? INVISIBLE : VISIBLE);
-                    pointerId = -1;
+                    endDrag();
                 }
             }
             return true;
         }
 
         @Override protected void onDraw(Canvas canvas) {
+            if (dragging && selected >= 0) {
+                float x = groups[selected * 6], y = groups[selected * 6 + 1];
+                if (snapX.aligned(x)) canvas.drawLine(x, 0, x, h, guide);
+                if (snapY.aligned(y)) canvas.drawLine(0, y, w, y, guide);
+            }
             ink.setColor(selected == CONSOLE_HELP ? Page.AMBER : Page.BORDER);
             ink.setStyle(Paint.Style.STROKE);
             ink.setStrokeWidth(unit);
@@ -435,14 +602,14 @@ public final class TouchLayoutActivity extends Activity {
             ink.setTextSize(10 * unit);
             canvas.drawText("Console", consoleBounds.centerX(),
                     consoleBounds.centerY() - (ink.ascent() + ink.descent()) / 2, ink);
-            // Each draw: atlas origin, centre, radius, RGBA. No duplicated icon paths.
-            for (int i = 0; i < drawLength; i += 9) {
-                int u = (int) draws[i], v = (int) draws[i + 1];
-                float x = draws[i + 2], y = draws[i + 3], radius = draws[i + 4];
-                source.set(u, v, u + tile, v + tile);
+            // Each draw: atlas origin, source size, centre, radius, RGBA.
+            for (int i = 0; i < drawLength; i += 10) {
+                int u = (int) draws[i], v = (int) draws[i + 1], size = (int) draws[i + 2];
+                float x = draws[i + 3], y = draws[i + 4], radius = draws[i + 5];
+                source.set(u, v, u + size, v + size);
                 target.set(x - radius, y - radius, x + radius, y + radius);
-                ink.setARGB(Math.round(draws[i + 8] * 255), Math.round(draws[i + 5] * 255),
-                        Math.round(draws[i + 6] * 255), Math.round(draws[i + 7] * 255));
+                ink.setARGB(Math.round(draws[i + 9] * 255), Math.round(draws[i + 6] * 255),
+                        Math.round(draws[i + 7] * 255), Math.round(draws[i + 8] * 255));
                 canvas.drawBitmap(masks, source, target, ink);
             }
             if (selected >= 0) {

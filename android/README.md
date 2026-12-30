@@ -43,7 +43,9 @@ This effect reuses the rendered image and world depth, not two cameras. Edges, t
 
 With no physical controller connected, the on-screen controls act as an Xbox controller. Connect a controller to hide them; disconnect it to bring them back.
 
-In **Settings -> Touch controls -> Edit touch layout**, drag a control to move it, or select it and use **- / +** to resize it. **L3** is Sneak with the default bindings. The D-pad moves as one piece. Tap empty space to deselect a control and return to the menu. Tap empty space again to hide or show the menu. Choose **Save** to keep your changes, **Cancel** to discard them, or **Reset** then **Save** to restore the preset.
+In **Settings -> Touch controls -> Edit touch layout**, drag a control to move it, or select it and use **- / +** to resize it. When its center approaches another control’s row or column, it snaps into alignment. Dashed amber lines show the alignment while you drag. Drag a little farther to release the snap. **L3** is Sneak with the default bindings. The D-pad moves as one piece. Tap empty space to deselect a control and return to the menu. Tap empty space again to hide or show the menu. Choose **Save** to keep your changes, **Cancel** to discard them, or **Reset** then **Save** to restore the preset.
+
+With no control selected, tap **Add key** to place an extra on-screen button for a keyboard key (letters, numbers, F1-F12, arrows, Space, Enter, Tab, Escape, modifiers and common punctuation). This is for mods that listen for a keyboard key, such as **N** for a night-vision mod. Select the button to drag, resize, **Change key**, or **Remove** it. Key buttons send DirectInput keys to the game like a keyboard while keeping the virtual controller and touch controls active; they are hidden when a physical controller is connected, and the layout editor supports up to 12 of them.
 
 Tap the **Move** stick to set the gameplay movement dead zone (0-50%). The default, 24%, preserves the game's original response. Tap **Look** to adjust horizontal and vertical swipe sensitivity independently (25-250%, default 100%). These sliders don't change menu navigation or physical controllers. **Reset stick** restores the selected stick's position, size and sliders. Tap **Save** to keep the changes.
 
@@ -64,7 +66,7 @@ When gyro mode is not **Off**, each gyro axis has its own sensitivity (25-500%) 
 
 Connecting a controller keeps the selected gyro mode. The **phone's** gyro adds to the right stick; it does not read a controller's motion sensors. For continuous motion aiming, select **Always on**. Gyro is inactive in menus, the Pip-Boy, the console and while typing. Changes apply on the next Play.
 
-The layout, opacity, stick tuning, gyro and menu-tap settings are saved in **`nv-rs-touch-layout.ini`** in your **Player data** folder. Copy that file to another device's Player data folder to transfer your controls. After reinstalling, select the same folder to use them again. On upgrade, opening Settings or starting Play imports your previous device settings once, unless the folder already has a touch INI.
+The layout, opacity, stick tuning, gyro and menu-tap settings are saved in **`nv-rs-touch-layout.ini`** in your **Player data** folder; custom key buttons are saved under `Keys=` in that file. Copy that file to another device's Player data folder to transfer your controls. After reinstalling, select the same folder to use them again. On upgrade, opening Settings or starting Play imports your previous device settings once, unless the folder already has a touch INI.
 
 - **Move:** touch and drag in the lower left or on the Move stick. The stick centres where your thumb lands.
 - **Look:** swipe across the right half, starting outside a button. Stop moving your thumb to stop turning.
@@ -76,7 +78,12 @@ You can move, look and hold buttons at the same time. Slide across the D-pad to 
 
 **Home -> System status** shows your **Mod profile** count. In **Mod Manager**, expand **Built-in engine features** under **Installed mods** to see what the engine already includes. These features don't count as managed mods. With the default **fixes** preset, nv-rs includes xNVSE, JIP LN NVSE, UI Organizer (UIO), the Strip water fix and its own high-FPS timing fixes. You don't need New Vegas Tick Fix (NVTF) for frame timing or the 4GB Patcher for the game's 4 GB address space.
 
-**JohnnyGuitar NVSE support is partial:** only editor IDs and JIP LN co-save corrections are enabled by default. Most other Windows DLL plugins don't load.
+**Partial support:** These features are built into the engine, not loaded from Windows DLLs. Set the optional keys below under `[nv-rs Fixes]` in `Fallout.ini`.
+
+- **JohnnyGuitar NVSE:** The fixes preset includes editor IDs and JIP LN co-save corrections. Set `bJGInstalled=1` to enable additional commands.
+- **ShowOff NVSE 1.84:** 40 of 215 commands are implemented. Enabled automatically when `TaleOfTwoWastelands.esm` is present. Set `bShowOffInstalled=1` or `0` to override.
+- **TTW NVSE (ROOGNVSE):** Automatically enabled with the TTW master. The Vault 101 character editor uses the New Vegas race and sex menu. The plugin list command works, but the radio command only stores the requested setting.
+- **Stewie's Tweaks compatibility:** The fixes preset independently prevents the Vault 101 Pip-Boy freeze. The plugin itself isn't registered, so TTW still shows its dependency warning.
 
 **Mod Manager -> Open in Files** takes you straight to `mods/`, which is created when you choose your Player data folder. Put one folder per mod there. Both layouts work:
 
@@ -127,6 +134,10 @@ The Android keyboard opens automatically for the player-name prompt and other te
 
 To bring up the console and keyboard, double-tap near the **top center** of the screen, a little below the edge, or double-click the same spot with the Android cursor. This works during gameplay and from the pause menu.
 
+Type the start of a command or alias and swipe the suggestion bar above the console input sideways to see matches. For example, type `pla`, tap **player.**, then tap **AddItem**. Tapping a suggestion edits the line without running it. Enter any arguments yourself, then tap **Run** or the keyboard’s **Go** key. With the field empty, **Recent** shows up to 16 distinct commands submitted during this session.
+
+Touch controls stay hidden while the console is open. Tap the **down arrow** at the top right of the input panel to hide it and the keyboard while reading console output. Tap the **up arrow** at the bottom right to restore the panel and your draft. **Close** exits the console.
+
 To disable the gesture, set `bAllowConsole=0` under `[Interface]` in your Player data's `Fallout.ini`.
 
 ## Player data
@@ -148,6 +159,8 @@ nv-rs creates any missing folders here when you choose the location, and again w
 > Tale of Two Wastelands support is experimental.
 
 The Mod Manager doesn't run the TTW installer. Copy the installed TTW mod folder into `mods/`, and put TTW's `FalloutCustom.ini` into `nv-rs mod files/` in your Player data folder.
+
+The default **fixes** preset prevents a freeze when Vault 101 equips the Pip-Boy between the birthday party and the G.O.A.T. exam. To test the original behavior, set `bFixEquipmentQueueReentrancy=0` under `[nv-rs Fixes]` in your Player data's `Fallout.ini`.
 
 A minimal `FalloutCustom.ini`:
 

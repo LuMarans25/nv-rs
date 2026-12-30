@@ -2,7 +2,10 @@
 
 #[path = "touch_pad/geometry.rs"]
 pub(crate) mod geometry;
-pub use geometry::{console_zone, scale};
+#[cfg(any(target_os = "android", test))]
+#[path = "touch_pad/keys.rs"]
+pub(crate) mod keys;
+pub use geometry::{console_zone, scale, MAX_KEYS};
 use geometry::{Group, Layout};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -53,10 +56,18 @@ pub enum Control {
 }
 
 pub const COUNT: usize = Control::Start as usize + 1;
+pub const SLOTS: usize = COUNT + MAX_KEYS;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    Control(Control),
+    Key(u8),
+    None,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Button {
-    pub control: Control,
+    pub action: Action,
     pub x: f32,
     pub y: f32,
     pub half_width: f32,
@@ -72,13 +83,27 @@ impl Button {
         let dy = y.abs() - self.half_height + self.corner;
         dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - self.corner
     }
+
+    pub fn control(self) -> Option<Control> {
+        match self.action {
+            Action::Control(control) => Some(control),
+            _ => None,
+        }
+    }
+
+    pub fn key(self) -> Option<u8> {
+        match self.action {
+            Action::Key(code) => Some(code),
+            _ => None,
+        }
+    }
 }
 
-pub(crate) fn buttons(from: &Layout, width: f32, height: f32) -> [Button; COUNT] {
+pub(crate) fn buttons(from: &Layout, width: f32, height: f32) -> [Button; SLOTS] {
     use Control::*;
     let [mv, look, a, b, x, y, d, lb, rb, lt, rt, l3, r3, back, start] = from.groups(width, height);
     let button = |control, g: Group| Button {
-        control,
+        action: Action::Control(control),
         x: g.x,
         y: g.y,
         half_width: g.half_width,
@@ -87,7 +112,7 @@ pub(crate) fn buttons(from: &Layout, width: f32, height: f32) -> [Button; COUNT]
         unit: g.unit,
     };
     let arm = |control, dx: f32, dy: f32| Button {
-        control,
+        action: Action::Control(control),
         x: d.x + dx * d.unit,
         y: d.y + dy * d.unit,
         half_width: 13.5 * d.unit,
@@ -95,7 +120,7 @@ pub(crate) fn buttons(from: &Layout, width: f32, height: f32) -> [Button; COUNT]
         corner: 4. * d.unit,
         unit: d.unit,
     };
-    [
+    let base = [
         button(Move, mv),
         button(Look, look),
         button(A, a),
@@ -114,10 +139,41 @@ pub(crate) fn buttons(from: &Layout, width: f32, height: f32) -> [Button; COUNT]
         button(R3, r3),
         button(Back, back),
         button(Start, start),
-    ]
+    ];
+    let keys = from.keys(width, height);
+    std::array::from_fn(|i| {
+        if i < COUNT {
+            return base[i];
+        }
+        match keys[i - COUNT] {
+            Some(key) => Button {
+                action: Action::Key(key.code),
+                x: key.group.x,
+                y: key.group.y,
+                half_width: key.group.half_width,
+                half_height: key.group.half_height,
+                corner: key.group.corner,
+                unit: key.group.unit,
+            },
+            None => Button {
+                action: Action::None,
+                x: 0.,
+                y: 0.,
+                half_width: 0.,
+                half_height: 0.,
+                corner: 0.,
+                unit: 0.,
+            },
+        }
+    })
 }
 
-pub fn layout(width: f32, height: f32) -> [Button; COUNT] {
+/// Builds the buttons for a saved layout string (used by layout tests and preview).
+pub fn buttons_of(text: &str, width: f32, height: f32) -> [Button; SLOTS] {
+    buttons(&Layout::parse(text), width, height)
+}
+
+pub fn layout(width: f32, height: f32) -> [Button; SLOTS] {
     static CONFIG: std::sync::LazyLock<Layout> = std::sync::LazyLock::new(|| {
         #[cfg(target_os = "android")]
         if let Ok(saved) = std::env::var("NV_ANDROID_TOUCH_LAYOUT") {
@@ -129,19 +185,20 @@ pub fn layout(width: f32, height: f32) -> [Button; COUNT] {
 }
 
 /// The nearest padded button wins over a gesture, even at the edge of its artwork.
-pub fn hit(size: (u32, u32), x: f32, y: f32, menu: bool) -> Option<Control> {
+/// Returns the slot in [`layout`] (built-in controls first, then custom key buttons).
+pub fn hit(size: (u32, u32), x: f32, y: f32, menu: bool) -> Option<usize> {
     let (w, h) = (size.0 as f32, size.1 as f32);
     hit_buttons(&layout(w, h), w, h, x, y, menu)
 }
 
-fn hit_buttons(
-    buttons: &[Button; COUNT],
+pub fn hit_buttons(
+    buttons: &[Button; SLOTS],
     w: f32,
     h: f32,
     x: f32,
     y: f32,
     menu: bool,
-) -> Option<Control> {
+) -> Option<usize> {
     use Control::*;
     let s = scale(w, h);
     // A sliding thumb can change direction through the cross without lifting.
@@ -151,26 +208,26 @@ fn hit_buttons(
     if (3.0..=16.0).contains(&dx.abs().max(dy.abs())) {
         return Some(if dx.abs() > dy.abs() {
             if dx < 0. {
-                Left
+                Left as usize
             } else {
-                Right
+                Right as usize
             }
         } else if dy < 0. {
-            Up
+            Up as usize
         } else {
-            Down
+            Down as usize
         });
     }
     let mut closest = None;
     let mut best = geometry::HIT_PADDING * s;
-    for b in buttons {
-        if !menu && matches!(b.control, Move | Look) {
+    for (i, b) in buttons.iter().enumerate() {
+        if b.action == Action::None || (!menu && matches!(b.control(), Some(Move | Look))) {
             continue;
         }
         let d = b.distance(x - b.x, y - b.y);
         if d < best {
             best = d;
-            closest = Some(b.control);
+            closest = Some(i);
         }
     }
     if menu || closest.is_some() {
@@ -178,9 +235,9 @@ fn hit_buttons(
     }
     let stick = buttons[Move as usize];
     if (x < w * 0.42 && y > h - 143.0 * s) || stick.distance(x - stick.x, y - stick.y) <= 0. {
-        Some(Move)
+        Some(Move as usize)
     } else if x >= w * 0.5 {
-        Some(Look)
+        Some(Look as usize)
     } else {
         None
     }
@@ -221,13 +278,13 @@ mod tests {
         let buttons = buttons(&layout, 800., 360.);
         for menu in [true, false] {
             let hit = |x, y| hit_buttons(&buttons, 800., 360., x, y, menu);
-            assert_eq!(hit(480., 216.), Some(Control::Move));
-            assert_eq!(hit(640., 180.), Some(Control::L3));
-            assert_eq!(hit(666., 180.), Some(Control::L3));
-            assert_eq!(hit(240., 134.), Some(Control::Up));
-            assert_eq!(hit(283., 144.), Some(Control::Right));
-            assert_ne!(hit(157., 325.), Some(Control::L3));
-            assert_ne!(hit(68., 172.), Some(Control::Up));
+            assert_eq!(hit(480., 216.), Some(Control::Move as usize));
+            assert_eq!(hit(640., 180.), Some(Control::L3 as usize));
+            assert_eq!(hit(666., 180.), Some(Control::L3 as usize));
+            assert_eq!(hit(240., 134.), Some(Control::Up as usize));
+            assert_eq!(hit(283., 144.), Some(Control::Right as usize));
+            assert_ne!(hit(157., 325.), Some(Control::L3 as usize));
+            assert_ne!(hit(68., 172.), Some(Control::Up as usize));
         }
     }
 
@@ -243,24 +300,52 @@ mod tests {
             let (w, h) = (size.0 as f32, size.1 as f32);
             let buttons = layout(w, h);
             for (i, b) in buttons.iter().enumerate() {
-                assert_eq!(i, b.control as usize);
+                if b.action == Action::None {
+                    continue;
+                }
+                if let Action::Control(control) = b.action {
+                    assert_eq!(i, control as usize);
+                }
                 assert!(b.x >= b.half_width && b.x + b.half_width <= w);
                 assert!(b.y >= b.half_height && b.y + b.half_height <= h);
                 for other in &buttons[..i] {
+                    if other.action == Action::None {
+                        continue;
+                    }
                     assert!(
                         (b.x - other.x).abs() >= b.half_width + other.half_width
                             || (b.y - other.y).abs() >= b.half_height + other.half_height,
                         "{:?} {:?}",
-                        b.control,
-                        other.control
+                        b.action,
+                        other.action
                     );
                 }
                 for menu in [true, false] {
-                    assert_eq!(hit(size, b.x, b.y, menu), Some(b.control));
+                    assert_eq!(hit(size, b.x, b.y, menu), Some(i));
                 }
             }
             assert_eq!(hit(size, w * 0.5, h * 0.5, true), None);
-            assert_eq!(hit(size, w * 0.65, h * 0.5, false), Some(Control::Look));
+            assert_eq!(
+                hit(size, w * 0.65, h * 0.5, false),
+                Some(Control::Look as usize)
+            );
         }
+    }
+
+    #[test]
+    fn custom_key_buttons_hit_in_game_and_menu_and_ignore_empty_slots() {
+        let layout = Layout::parse(";;;;;;;;;;;;;;;0.5,0.5,1,49;0.4,0.5,1,0x");
+        let buttons = buttons(&layout, 480., 360.);
+        assert_eq!(buttons[COUNT + 1].action, Action::None);
+        let key = buttons[COUNT];
+        assert_eq!(key.action, Action::Key(0x31));
+        assert_eq!(
+            hit_buttons(&buttons, 480., 360., key.x, key.y, false),
+            Some(COUNT)
+        );
+        assert_eq!(
+            hit_buttons(&buttons, 480., 360., key.x, key.y, true),
+            Some(COUNT)
+        );
     }
 }

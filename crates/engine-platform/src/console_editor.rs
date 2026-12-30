@@ -5,9 +5,10 @@ use crate::android_activity;
 use engine_core::units::platform::{ConsoleEditor, ConsoleEditorInput, CONSOLE_LINE_LIMIT};
 use jni::{jni_sig, jni_str, JValue};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use winit::platform::android::activity::AndroidApp;
 
+static COMMANDS: OnceLock<String> = OnceLock::new();
 static GESTURE_ENABLED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 // At most one command waiting for the game. Closing the editor discards any unconsumed command.
@@ -20,7 +21,11 @@ pub(crate) const BRIDGE: ConsoleEditor = ConsoleEditor {
     take_input,
 };
 
-pub fn set_gesture_enabled(enabled: bool) {
+/// Snapshot names on the game thread after command registration, not on each keystroke.
+pub fn configure(e: &crate::Engine, enabled: bool) {
+    if enabled {
+        COMMANDS.get_or_init(|| crate::console_commands::catalog(e));
+    }
     GESTURE_ENABLED.store(enabled, Ordering::Relaxed);
 }
 
@@ -71,19 +76,24 @@ fn set_open(open: bool) {
         }
         *pending = None;
     }
+    crate::xinput::android::console_visibility_changed();
     android_activity::post(update_java);
 }
 
 fn update_java(app: &AndroidApp) {
     let result = android_activity::call(app, |env, activity| {
         // Read the latest state here: a close may have overtaken a show that was still queued.
+        let open = is_open();
+        let names = COMMANDS.get().filter(|_| open).map_or("", String::as_str);
+        let names = env.new_string(names)?;
         env.call_method(
             activity,
             jni_str!("setConsoleEditor"),
-            jni_sig!("(ZI)V"),
+            jni_sig!("(ZILjava/lang/String;)V"),
             &[
-                JValue::Bool(is_open()),
+                JValue::Bool(open),
                 JValue::Int(CONSOLE_LINE_LIMIT as i32),
+                JValue::Object(&names),
             ],
         )?;
         Ok(())

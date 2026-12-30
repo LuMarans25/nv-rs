@@ -15,6 +15,11 @@ import java.util.function.Consumer;
 
 /** Actual files in a mod's Data layer, never dependencies inferred from other files. */
 final class DllWarnings {
+    static final String JOHNNY_GUITAR = "The fixes preset includes editor IDs and JIP LN co-save corrections. Set bJGInstalled=1 in Fallout.ini for additional commands.";
+    static final String SHOWOFF = "40 of 215 commands are implemented. Enabled automatically for TTW. Set bShowOffInstalled=1 or 0 in Fallout.ini to override.";
+    static final String TTW = "Enabled automatically for TTW. Includes the Vault 101 character editor and plugin list. The radio patch isn't implemented.";
+    static final String STEWIE = "The fixes preset prevents the Vault 101 Pip-Boy freeze. The plugin itself isn't registered, so TTW still shows a dependency warning.";
+
     private static final String CACHE = "mods.dlls";
     private static final int MAX_SHOWN = 20;
     private final Map<String, Report> reports = new LinkedHashMap<>();
@@ -22,7 +27,22 @@ final class DllWarnings {
     // Match the native archive preflight in nv-android-settings/src/mods.rs.
     // Recheck extracted names before publication, including resumed overwrites.
     static void checkInstall(String name) throws IOException {
-        if (unsupported(name)) throw new IOException("Cannot install this mod. Unsupported Windows DLL: " + name + ".");
+        if (unsupported(name)) {
+            throw new IOException("Cannot install this mod. Unsupported Windows DLL: " + name + "." + hint(name));
+        }
+    }
+
+    private static String hint(String path) {
+        switch (Report.basename(path.substring(0, filenameEnd(path))).toLowerCase(Locale.ROOT)) {
+            case "johnnyguitarnvse.dll":
+            case "johnnyguitar.dll": return "\n" + JOHNNY_GUITAR;
+            case "showoffnvse.dll": return "\n" + SHOWOFF;
+            case "ttw_nvse.dll":
+            case "roognvse.dll": return "\n" + TTW;
+            case "nvse_stewie_tweaks.dll": return "\n" + STEWIE;
+            case "nvtf.dll": return "\nThe engine already includes high-FPS timing fixes.";
+            default: return "";
+        }
     }
 
     private static int filenameEnd(String path) {
@@ -63,16 +83,7 @@ final class DllWarnings {
             for (int i = 0; i < paths.size(); i++) {
                 if (i == MAX_SHOWN) { out.append("\n\nMore DLLs not shown."); break; }
                 String path = paths.get(i);
-                out.append("\n\n").append(path);
-                switch (basename(path.substring(0, filenameEnd(path))).toLowerCase(Locale.ROOT)) {
-                    case "johnnyguitarnvse.dll":
-                    case "johnnyguitar.dll":
-                        out.append("\nOnly editor IDs and JIP LN co-save corrections are built in.");
-                        break;
-                    case "nvtf.dll":
-                        out.append("\nThe engine already includes high-FPS timing fixes.");
-                        break;
-                }
+                out.append("\n\n").append(path).append(hint(path));
             }
             return out.toString();
         }

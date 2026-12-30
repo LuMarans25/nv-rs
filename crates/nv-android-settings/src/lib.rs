@@ -139,16 +139,7 @@ mod bridge {
         env.with_env(|env| -> jni::errors::Result<_> {
             use touch_pad::artwork;
             let (w, h, rgba) = artwork::image();
-            info.set_region(
-                env,
-                0,
-                &[
-                    w as i32,
-                    h as i32,
-                    artwork::TILE as i32,
-                    artwork::MAX_QUADS as i32,
-                ],
-            )?;
+            info.set_region(env, 0, &[w as i32, h as i32, artwork::MAX_QUADS as i32])?;
             let alpha: Vec<_> = rgba.chunks_exact(4).map(|p| p[3]).collect();
             env.byte_array_from_slice(&alpha)
         })
@@ -168,14 +159,34 @@ mod bridge {
         env.with_env(|env| -> jni::errors::Result<_> {
             use touch_pad::{artwork, geometry};
             let layout = geometry::Layout::parse(&text.try_to_string(env)?);
-            let mut data = [0.; geometry::GROUPS * 6 + 4];
-            for (slot, g) in data.chunks_exact_mut(6).zip(layout.groups(w, h)) {
+            let groups_end = geometry::GROUPS * 6;
+            let keys_end = groups_end + geometry::MAX_KEYS * 6;
+            let mut data = [0.; (geometry::GROUPS + geometry::MAX_KEYS) * 6 + 4];
+            for (slot, g) in data[..groups_end]
+                .chunks_exact_mut(6)
+                .zip(layout.groups(w, h))
+            {
                 slot.copy_from_slice(&[g.x, g.y, g.half_width, g.half_height, g.corner, g.unit]);
             }
-            data[geometry::GROUPS * 6..].copy_from_slice(&geometry::console_zone(w, h));
+            for (slot, key) in data[groups_end..keys_end]
+                .chunks_exact_mut(6)
+                .zip(layout.keys(w, h))
+            {
+                if let Some(g) = key.map(|key| key.group) {
+                    slot.copy_from_slice(&[
+                        g.x,
+                        g.y,
+                        g.half_width,
+                        g.half_height,
+                        g.corner,
+                        g.unit,
+                    ]);
+                }
+            }
+            data[keys_end..].copy_from_slice(&geometry::console_zone(w, h));
             out.set_region(env, 0, &data)?;
             // Include the menu stick, with gameplay opacity for visibility against the editor.
-            let mut tiles = [0.; artwork::MAX_QUADS * 9];
+            let mut tiles = [0.; artwork::MAX_QUADS * 10];
             let mut n = 0;
             artwork::layers(
                 &touch_pad::buttons(&layout, w, h),
@@ -183,10 +194,20 @@ mod bridge {
                 true,
                 0.85,
                 touch_pad::Feedback::default(),
-                |[u, v], x, y, radius, [r, g, b, a]| {
-                    tiles[n..n + 9]
-                        .copy_from_slice(&[u as f32, v as f32, x, y, radius, r, g, b, a]);
-                    n += 9;
+                |[u, v, source], x, y, radius, [r, g, b, a]| {
+                    tiles[n..n + 10].copy_from_slice(&[
+                        u as f32,
+                        v as f32,
+                        source as f32,
+                        x,
+                        y,
+                        radius,
+                        r,
+                        g,
+                        b,
+                        a,
+                    ]);
+                    n += 10;
                 },
             );
             draws.set_region(env, 0, &tiles[..n])?;
