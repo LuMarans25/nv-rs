@@ -26,6 +26,7 @@ const TRAITS: &[(&str, u32)] = &[
     ("_y", 0x1003),
     ("height", 0x1004),
     ("num", 0x1005),
+    ("&StartMenu;", 0x3f5),
 ];
 
 thread_local! {
@@ -182,6 +183,43 @@ fn menu(e: &mut Engine, id: u32, name: &str, values: &[(&str, f32)]) -> u32 {
     let at = tile(e, 0, name, values, &[]);
     e.mem.set_u32(ARRAY + 4 * (id - MENU_MIN), at);
     at
+}
+
+#[test]
+fn legacy_paths_use_live_menu_bounds_and_skip_empty_components() {
+    let mut e = setup();
+    let start = menu(&mut e, 0x3f5, "StartMenu", &[]);
+    let panel = tile(&mut e, start, "MCM", &[("width", 71.)], &[]);
+    let path = br"StartMenu\mcm//width";
+    e.mem.set_u16(TILE_MENU_ARRAY + 6, 12);
+    assert_eq!(legacy::value(&mut e, path), None);
+    e.mem.set_u16(TILE_MENU_ARRAY + 6, 13);
+    let v = legacy::value(&mut e, path).unwrap();
+    assert_eq!(value_num(&e, v), 71.);
+    assert_eq!(menu_component_value(&mut e, path, false), 0);
+    tile(&mut e, panel, "width", &[], &[]);
+    assert_eq!(legacy::value(&mut e, path), None, "tile shadows trait");
+}
+
+#[test]
+fn legacy_indices_follow_the_old_list_but_only_a_star_is_a_wildcard() {
+    let mut e = setup();
+    let start = menu(&mut e, 0x3f5, "StartMenu", &[]);
+    e.mem.set_u16(TILE_MENU_ARRAY + 6, 13);
+    for n in [1., 2., 3.] {
+        tile(&mut e, start, "Row", &[("x", n)], &[]);
+    }
+    for path in ["StartMenu/row:1/x", "StartMenu/*:1/x"] {
+        let v = legacy::value(&mut e, path.as_bytes()).unwrap();
+        assert_eq!(value_num(&e, v), 3.);
+    }
+    for path in [
+        "StartMenu/Row:-1/x",
+        "StartMenu/*abc/x",
+        "StartMenu/Row:3/x",
+    ] {
+        assert_eq!(legacy::value(&mut e, path.as_bytes()), None);
+    }
 }
 
 /// `GetUIFloat` reads a trait by `Menu/tile/.../trait` (the menu's name without case): the

@@ -270,6 +270,9 @@ fn atoi(s: &[u8]) -> i32 {
 /// The most nodes a child list is walked through (a broken list ends there).
 const MAX_CHILDREN: u32 = 1 << 16;
 
+#[path = "ui_legacy.rs"]
+pub mod legacy;
+
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), GameTiles.cpp: Tile::GetChild.
 /// The child named `child` (`*` for any; `name:n` for the `n`-th such), walked as xNVSE's `tList`
 /// iterator walks the game's doubly linked list: a node read as data and next, so the first child,
@@ -279,6 +282,22 @@ fn child_old(e: &mut Engine, tile: u32, child: &[u8]) -> u32 {
         return 0;
     };
     let any = name.first() == Some(&b'*');
+    find_old_child(e, tile, |e, candidate| {
+        if !any && !names_match(e, candidate, name) {
+            return false;
+        }
+        let selected = index == 0;
+        index = index.wrapping_sub(1);
+        selected
+    })
+}
+
+/// Keep traversal order independent of the plugin's name matching rules.
+fn find_old_child(
+    e: &mut Engine,
+    tile: u32,
+    mut accept: impl FnMut(&mut Engine, u32) -> bool,
+) -> u32 {
     let mut node = tile + CHILDREN;
     for _ in 0..MAX_CHILDREN {
         let (data, next) = (e.mem.u32(node), e.mem.u32(node + 4));
@@ -287,11 +306,8 @@ fn child_old(e: &mut Engine, tile: u32, child: &[u8]) -> u32 {
         }
         if data != 0 {
             let candidate = e.mem.u32(data + 8);
-            if candidate != 0 && (any || names_match(e, candidate, name)) {
-                if index == 0 {
-                    return candidate;
-                }
-                index = index.wrapping_sub(1);
+            if candidate != 0 && accept(e, candidate) {
+                return candidate;
             }
         }
         if next == 0 {
@@ -410,7 +426,7 @@ fn component_value_alt(e: &mut Engine, tile: u32, path: &[u8]) -> u32 {
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), GameUI.cpp:
 // InterfaceManager::GetMenuComponentValue and GetMenuComponentValueAlt.
 /// The value at `path` (`Menu/tile/.../trait`), 0 when it is not there.
-pub fn menu_component_value(e: &mut Engine, path: &[u8], alt: bool) -> u32 {
+fn menu_component_value(e: &mut Engine, path: &[u8], alt: bool) -> u32 {
     let (menu, slash) = menu_by_path(e, path);
     match slash {
         Some(slash) if menu != 0 => {
