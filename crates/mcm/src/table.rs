@@ -8,10 +8,9 @@
 //! and the default return type. Every command is an execute only (`parse = 0`, `eval = 0` in the
 //! DLL): none is a condition command.
 
-use crate::Mcm;
 use engine_core::prelude::*;
+use nvse::table::guest_params;
 use nvse::table::{add_plugin_record, execute_address, Param, PluginRecord, Returns};
-use std::collections::HashMap;
 
 /// The first and last opcodes of MCM's slots.
 pub const FIRST_OPCODE: u32 = 0x21C0;
@@ -27,7 +26,11 @@ const NAME_REF: u32 = 0x15;
 
 /// One parameter as MCM lists it.
 const fn p(name: &'static str, kind: u32, optional: bool) -> Param {
-    Param { name, kind, optional }
+    Param {
+        name,
+        kind,
+        optional,
+    }
 }
 
 /// One of the twenty optional variables of `SetMCMString` / `SetMCMStringMass` (kind 2, as the
@@ -94,8 +97,26 @@ pub static SLOTS: &[Slot] = &[
             p("Grandchild", INT, false),
             p("Setting", STR, false),
             p("format string", STR, false),
-            var(), var(), var(), var(), var(), var(), var(), var(), var(), var(),
-            var(), var(), var(), var(), var(), var(), var(), var(), var(), var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
         ],
     },
     Slot {
@@ -120,8 +141,26 @@ pub static SLOTS: &[Slot] = &[
             p("Max", INT, false),
             p("Setting", STR, false),
             p("format string", STR, false),
-            var(), var(), var(), var(), var(), var(), var(), var(), var(), var(),
-            var(), var(), var(), var(), var(), var(), var(), var(), var(), var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
+            var(),
         ],
     },
     Slot {
@@ -145,34 +184,6 @@ pub static SLOTS: &[Slot] = &[
         params: &[p("int", INT, false), p("int", INT, false)],
     },
 ];
-
-/// What the table keeps on the engine: the parameter lists written so far, by name.
-#[derive(Default)]
-pub struct State {
-    lists: HashMap<(&'static str, usize), u32>,
-}
-
-/// A parameter list in the built-ins' data (12 bytes a parameter: name, type, optional), written
-/// once per list; 0 for `nullptr`.
-fn guest_params(e: &mut Engine, params: &'static [Param]) -> u32 {
-    if params.is_empty() {
-        return 0;
-    }
-    let key = (params[0].name, params.len());
-    if let Some(&at) = e.ext::<Mcm>().table.lists.get(&key) {
-        return at;
-    }
-    let at = nvse::table::alloc(e, 12 * params.len() as u32);
-    for (i, p) in params.iter().enumerate() {
-        let name = nvse::table::guest_str(e, p.name.as_bytes());
-        let slot = at + 12 * i as u32;
-        e.mem.set_u32(slot, name);
-        e.mem.set_u32(slot + 4, p.kind);
-        e.mem.set_u32(slot + 8, u32::from(p.optional));
-    }
-    e.ext::<Mcm>().table.lists.insert(key, at);
-    at
-}
 
 /// Grows xNVSE's table to MCM's last opcode and writes its nine records with their handlers'
 /// addresses ([`execute_address`], registered by [`crate::commands::install`]).

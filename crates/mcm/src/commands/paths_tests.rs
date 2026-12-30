@@ -50,13 +50,28 @@ fn other_children_take_the_menu_base() {
 #[test]
 fn the_nominal_branches() {
     let cases: [(i32, i32, &[u8], &[u8]); 8] = [
-        (1, 5, b"visible", b"StartMenu/MCM/MCM_Options/Option5/visible"),
+        (
+            1,
+            5,
+            b"visible",
+            b"StartMenu/MCM/MCM_Options/Option5/visible",
+        ),
         (3, 2, b"width", b"StartMenu/MCM/MCM_List/Item2/width"),
         (5, 1, b"enable", b"StartMenu/MCM/MCM_ModList/Mod1/enable"),
         (5, 23, b"enable", b"StartMenu/MCM/MCM_ModList/Mod23/enable"),
         (5, 24, b"width", b"StartMenu/MCM/MCM_ModList/SubMenu1/width"),
-        (5, 46, b"width", b"StartMenu/MCM/MCM_ModList/SubMenu23/width"),
-        (5, 47, b"width", b"StartMenu/MCM/MCM_ModList/SubMenu24/width"),
+        (
+            5,
+            46,
+            b"width",
+            b"StartMenu/MCM/MCM_ModList/SubMenu23/width",
+        ),
+        (
+            5,
+            47,
+            b"width",
+            b"StartMenu/MCM/MCM_ModList/SubMenu24/width",
+        ),
         (1, -2, b"x", b"StartMenu/MCM/MCM_Options/Option-2/x"),
     ];
     for (child, grandchild, setting, want) in cases {

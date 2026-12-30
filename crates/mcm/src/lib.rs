@@ -40,8 +40,6 @@ pub struct Mcm {
     pub on: bool,
     /// [`install`] ran.
     pub installed: bool,
-    /// The parameter lists written for its records.
-    pub table: table::State,
 }
 
 /// The host's row: MCM for this run (before [`install`]).

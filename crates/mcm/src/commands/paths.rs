@@ -33,7 +33,11 @@ pub fn menu_path(child: i32, grandchild: i32, setting: &[u8]) -> Vec<u8> {
             } else if grandchild <= 23 {
                 nominal(b"StartMenu/MCM/MCM_ModList/Mod", grandchild, setting)
             } else {
-                nominal(b"StartMenu/MCM/MCM_ModList/SubMenu", grandchild - 23, setting)
+                nominal(
+                    b"StartMenu/MCM/MCM_ModList/SubMenu",
+                    grandchild - 23,
+                    setting,
+                )
             }
         }
         9 => joined(b"StartMenu/MCM/MCM_Info/", setting),
