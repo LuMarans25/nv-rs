@@ -72,6 +72,66 @@ pub struct ModFiles {
     pub written: BTreeMap<Vec<u8>, Vec<u8>>,
     /// Folders made in this run ([`create_directory`]), by the same keys.
     pub folders: BTreeSet<Vec<u8>>,
+    /// A frame's successfully published INIs, by folded name. `written` holds the
+    /// latest bytes, so all script readers see changes before the SAF flush.
+    #[cfg(any(target_os = "android", test))]
+    ini_frame: Option<BTreeMap<Vec<u8>, IniWrite>>,
+}
+
+#[cfg(any(target_os = "android", test))]
+#[derive(Debug)]
+struct IniWrite {
+    rel: Vec<u8>,
+    dirty: bool,
+}
+
+/// One SAF replacement includes a synced temporary document and backup renames.
+/// Publish the first write normally (including all errors), then only the final
+/// revision of each INI in this frame. No timer or worker can outlive the profile.
+/// The host calls this around a complete frame, before its main-end/park checks.
+#[cfg(any(target_os = "android", test))]
+pub fn with_ini_frame<T>(e: &mut Engine, run: impl FnOnce(&mut Engine) -> T) -> T {
+    {
+        let _lock = engine_core::real_threads::kernel_guard(e);
+        let mods = &mut state!(e).mod_files;
+        // Desktop tests exercise the same publication path in a scratch directory.
+        #[cfg(target_os = "android")]
+        let enabled = mods
+            .folder
+            .as_deref()
+            .is_some_and(super::profile_io::routed);
+        #[cfg(not(target_os = "android"))]
+        let enabled = mods.folder.is_some();
+        if enabled && mods.ini_frame.is_none() {
+            mods.ini_frame = Some(BTreeMap::new());
+        } else {
+            drop(_lock);
+            return run(e);
+        }
+    }
+    // Never hold the kernel lock while running game code.
+    let result = run(e);
+    let _lock = engine_core::real_threads::kernel_guard(e);
+    if let Some(frame) = state!(e).mod_files.ini_frame.take() {
+        for (k, file) in frame {
+            if let Err(code) = publish_ini(e, &k, file) {
+                // Android's writeFile also shows its normal player-data warning.
+                println!("mod files: deferred INI write failed (Windows error {code})");
+            }
+        }
+    }
+    result
+}
+
+#[cfg(any(target_os = "android", test))]
+fn publish_ini(e: &mut Engine, k: &[u8], file: IniWrite) -> Result<(), u32> {
+    if file.dirty {
+        // On failure drop the provisional cache entry: the next read must see the
+        // previous durable version, not claim that a failed write was persisted.
+        let bytes = state!(e).mod_files.written.remove(k).expect("buffered INI");
+        write_rel(e, &file.rel, &bytes)?;
+    }
+    Ok(())
 }
 
 /// The folder mods' files are kept in from now on (the host's choice; `None`: none).
@@ -415,29 +475,56 @@ pub fn create_directory(e: &mut Engine, name: &[u8]) -> Result<(), u32> {
 /// Writes the mod file `name` whole: into the port's folder when there is one, then into the
 /// run's memory. `ERROR_PATH_NOT_FOUND` when its folder exists nowhere, `ERROR_ACCESS_DENIED` for
 /// a folder of that name, a name outside the game's folder or a device, or the port folder's own
-/// error (disk full, access denied): nothing written then, and no `.part` left.
+/// error (disk full, access denied): nothing written then, and no `.part` left. During an
+/// Android frame, after a successful first write, further writes to the same ASCII INI
+/// acknowledge the in-memory update. Final publication errors are reported at frame end.
 pub fn write(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     assert_locked(e);
-    let rel = writable_file(e, name)?;
-    write_rel(e, &rel, bytes)
+    let rel = writable_as(e, name, false)?;
+    #[cfg(any(target_os = "android", test))]
+    let ini_key = (state_ref!(e).mod_files.ini_frame.is_some()
+        && remembered(&rel)
+        && rel.len() >= 4
+        && rel[rel.len() - 4..].eq_ignore_ascii_case(b".ini"))
+    .then(|| key(&rel));
+    #[cfg(any(target_os = "android", test))]
+    if let Some(k) = &ini_key {
+        let mods = &mut state!(e).mod_files;
+        if let Some(file) = mods.ini_frame.as_mut().and_then(|frame| frame.get_mut(k)) {
+            // Validated and published already: avoid repeated SAF directory queries too.
+            let current = mods.written.get_mut(k).expect("published INI");
+            if current != bytes {
+                current.clear();
+                current.extend_from_slice(bytes);
+                file.dirty = true;
+            }
+            return Ok(());
+        }
+    }
+    check_destination(e, &rel)?;
+    write_rel(e, &rel, bytes)?;
+    #[cfg(any(target_os = "android", test))]
+    if let (Some(k), Some(frame)) = (ini_key, &mut state!(e).mod_files.ini_frame) {
+        frame.insert(k, IniWrite { rel, dirty: false });
+    }
+    Ok(())
 }
 
 /// A file name a write or an append takes ([`writable_as`]), whose own name is not a folder's
 /// (`ERROR_ACCESS_DENIED`) and whose folder exists somewhere (else `ERROR_PATH_NOT_FOUND`).
-fn writable_file(e: &Engine, name: &[u8]) -> Result<Vec<u8>, u32> {
-    let rel = writable_as(e, name, false)?;
-    if folder_exists(e, &rel) {
+fn check_destination(e: &Engine, rel: &[u8]) -> Result<(), u32> {
+    if folder_exists(e, rel) {
         return Err(ERROR_ACCESS_DENIED);
     }
-    if let Some(parent) = parent_of(&rel) {
+    if let Some(parent) = parent_of(rel) {
         if !folder_exists(e, parent) {
             return Err(ERROR_PATH_NOT_FOUND);
         }
     }
-    Ok(rel)
+    Ok(())
 }
 
-/// [`write`] of a name [`writable_file`] took.
+/// [`write`] of a name [`check_destination`] accepted.
 fn write_rel(e: &mut Engine, rel: &[u8], bytes: &[u8]) -> Result<(), u32> {
     if let Some(folder) = state_ref!(e).mod_files.folder.clone() {
         let target = kept_path(&folder, rel);
@@ -494,8 +581,20 @@ fn write_rel(e: &mut Engine, rel: &[u8], bytes: &[u8]) -> Result<(), u32> {
 /// but cannot be opened (held by another program, unreadable) is never replaced.
 pub fn append(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     assert_locked(e);
-    let rel = writable_file(e, name)?;
+    let rel = writable_as(e, name, false)?;
+    check_destination(e, &rel)?;
     let k = key(&rel);
+    // Appends use a provider descriptor directly. Publish earlier writes first
+    // and forget this file's batch before the append invalidates its cache.
+    #[cfg(any(target_os = "android", test))]
+    if let Some(file) = state!(e)
+        .mod_files
+        .ini_frame
+        .as_mut()
+        .and_then(|frame| frame.remove(&k))
+    {
+        publish_ini(e, &k, file)?;
+    }
     let Some(folder) = state_ref!(e).mod_files.folder.clone() else {
         if !state_ref!(e).mod_files.written.contains_key(&k) {
             let seed = seed(e, &rel)?;

@@ -1615,6 +1615,11 @@ impl crate::Host {
     /// ([`PlayerMovement::main_frame`]); false when it doesn't run or stopped.
     pub fn main_frame(&mut self) -> bool {
         self.join();
+        #[cfg(target_os = "android")]
+        let framed = engine_platform::mod_files::with_ini_frame(&mut self.engine, |engine| {
+            self.movement.main_frame(engine)
+        });
+        #[cfg(not(target_os = "android"))]
         let framed = self.movement.main_frame(&mut self.engine);
         self.end_if_main_ended();
         framed

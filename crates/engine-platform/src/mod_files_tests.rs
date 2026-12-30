@@ -1220,6 +1220,81 @@ fn a_kept_copy_is_found_whatever_case_the_game_names_it_in() {
     );
 }
 
+#[test]
+fn one_frame_coalesces_ini_bursts_but_reads_each_revision() {
+    let game = scratch("batch-game");
+    let kept = scratch("batch-kept");
+    let config = kept.join("Data/Config");
+    std::fs::create_dir_all(&config).unwrap();
+    let mut e = engine(&game);
+    set_folder(&mut e, Some(kept.to_path_buf()));
+    let path = br"Data\Config\Options.ini";
+    let disk = config.join("Options.ini");
+    with_ini_frame(&mut e, |e| {
+        seam::write_profile_string(e, path, b"UI", b"Initial", b"1").unwrap();
+        let first = std::fs::read(&disk).unwrap();
+        for i in 0..214 {
+            let name = format!("Key{i}");
+            seam::write_profile_string(
+                e,
+                br"data\CONFIG\options.INI",
+                b"UI",
+                name.as_bytes(),
+                b"2",
+            )
+            .unwrap();
+            assert_eq!(
+                seam::profile_string(e, path, b"UI", name.as_bytes()).unwrap(),
+                b"2"
+            );
+        }
+        assert_eq!(std::fs::read(&disk).unwrap(), first);
+        assert!(seam::write(e, br"Data\Config\Other.ini", b"first"));
+        assert!(seam::write(e, br"Data\Config\Other.ini", b"second"));
+        assert!(seam::write(e, br"Data\Config\Log.txt", b"a"));
+        assert!(seam::write(e, br"Data\Config\Log.txt", b"b"));
+        assert_eq!(std::fs::read(config.join("Log.txt")).unwrap(), b"b");
+    });
+    assert_eq!(std::fs::read(&disk).unwrap(), seam::read(&e, path).unwrap());
+    assert_eq!(std::fs::read(config.join("Other.ini")).unwrap(), b"second");
+    let mut next = engine(&game);
+    set_folder(&mut next, Some(kept.to_path_buf()));
+    assert_eq!(
+        seam::profile_string(&next, path, b"UI", b"Key213").unwrap(),
+        b"2"
+    );
+}
+
+#[test]
+fn append_observes_buffered_ini_and_cannot_be_overwritten_at_frame_end() {
+    let game = scratch("append-batch-game");
+    let kept = scratch("append-batch-kept");
+    let mut e = engine(&game);
+    set_folder(&mut e, Some(kept.to_path_buf()));
+    with_ini_frame(&mut e, |e| {
+        assert!(seam::write(e, b"test.ini", b"first"));
+        assert!(seam::write(e, b"test.ini", b"second"));
+        assert!(seam::append(e, b"test.ini", b"!"));
+    });
+    assert_eq!(std::fs::read(kept.join("test.ini")).unwrap(), b"second!");
+}
+
+#[test]
+fn failed_ini_publication_leaves_the_previous_version_visible() {
+    let game = scratch("batch-failure-game");
+    let kept = scratch("batch-failure-kept");
+    let mut e = engine(&game);
+    set_folder(&mut e, Some(kept.to_path_buf()));
+    with_ini_frame(&mut e, |e| {
+        assert!(!seam::write(e, br"..\escape.ini", b"bad"));
+        assert!(seam::write(e, b"test.ini", b"first"));
+        assert!(seam::write(e, b"test.ini", b"second"));
+        std::fs::create_dir(kept.join("test.ini.part")).unwrap();
+    });
+    assert_eq!(seam::read(&e, b"test.ini").unwrap(), b"first");
+    assert!(!seam::write(&mut e, b"test.ini", b"third"));
+}
+
 /// Every name under `root`, with whether it is a folder (to show that a listing makes nothing).
 fn names_under(root: &Path) -> Vec<(PathBuf, bool)> {
     let mut out = Vec::new();

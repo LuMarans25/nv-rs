@@ -149,7 +149,7 @@ Your Player data folder (e.g. `Documents/nv-rs/`) holds:
 - **`FalloutPrefs.ini`**: display and user preferences
 - **`nv-rs-touch-layout.ini`**: touch controls, created when you save or import touch settings
 - **`mods/`**: your mod folders
-- **`nv-rs mod files/`**: files mods write during play, such as settings. Not a mod installation folder.
+- **`nv-rs mod files/`**: files mods write during play, such as settings. Not a mod installation folder. When a script updates many settings in one frame, Android publishes the first write to each ASCII-named INI immediately and combines later changes into one final replacement before the next frame. Scripts see each change immediately. If the final replacement fails or the process is killed mid-frame, the earlier version may remain on disk.
 
 nv-rs creates any missing folders here when you choose the location, and again whenever you open the app.
 
