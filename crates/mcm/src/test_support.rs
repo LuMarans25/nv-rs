@@ -15,6 +15,8 @@ pub const LIST: u32 = 0x0300_2000;
 pub fn engine() -> Engine {
     let mut e = Engine::new();
     e.map(0x0118_e000, 0x9000);
+    // The console's open byte (`g_consoleOpen`, `0x011DEA2E`) that `is_console_mode` reads.
+    e.map(0x011d_e000, 0x1000);
     e.map(DATA, 0x1_0000);
     nvse::table::install(&mut e);
     crate::install(&mut e);
