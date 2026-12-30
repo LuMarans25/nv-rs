@@ -2,6 +2,10 @@
 //! no eval); the handlers built so far are stubs that answer 0.0 and success, replaced one by one
 //! as each command is implemented (MCM.md steps 3–6).
 
+pub mod ini;
+#[cfg(test)]
+mod ini_tests;
+
 use engine_core::prelude::*;
 use nvse::{handled, CommandArgs};
 
@@ -29,8 +33,8 @@ pub type Handlers = &'static [(u32, AbiFn)];
 
 /// Every built command, in opcode order.
 pub static COMMANDS: Handlers = &[
-    (GET_MOD_INI_SETTING, stub),
-    (SET_MOD_INI_SETTING, stub),
+    (GET_MOD_INI_SETTING, ini::get_mod_ini_setting),
+    (SET_MOD_INI_SETTING, ini::set_mod_ini_setting),
     (GET_MCM_FLOAT, stub),
     (SET_MCM_FLOAT, stub),
     (SET_MCM_STRING, stub),
