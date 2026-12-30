@@ -9,6 +9,9 @@ mod menu;
 #[cfg(test)]
 mod menu_tests;
 mod mod_list;
+pub mod paths;
+#[cfg(test)]
+mod paths_tests;
 
 use engine_core::prelude::*;
 use nvse::{handled, CommandArgs};

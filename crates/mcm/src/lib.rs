@@ -73,6 +73,10 @@ fn plugin() -> nvse::plugins::BuiltIn {
 /// With the row on: the nine command slots in the table ([`table`]) with the built commands
 /// answering ([`commands`]), and MCM's record in xNVSE's list.
 pub fn install(e: &mut Engine) {
+    // The row off, or already installed: nothing goes in, as without the DLL.
+    if e.ext_get::<Mcm>().is_some_and(|m| m.installed || !m.on) {
+        return;
+    }
     table::install(e);
     commands::install(e);
     nvse::plugins::register(e, plugin());

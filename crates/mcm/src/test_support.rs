@@ -19,6 +19,7 @@ pub fn engine() -> Engine {
     e.map(0x011d_e000, 0x1000);
     e.map(DATA, 0x1_0000);
     nvse::table::install(&mut e);
+    crate::set_on(&mut e, true);
     crate::install(&mut e);
     e
 }
@@ -27,21 +28,21 @@ pub fn engine() -> Engine {
 pub fn s(text: &[u8]) -> Vec<u8> {
     let mut b = (text.len() as u16).to_le_bytes().to_vec();
     b.extend_from_slice(text);
-    return b;
+    b
 }
 
 /// A float argument (`z` and the double, as the compiler writes a number literal).
 pub fn num(v: f64) -> Vec<u8> {
     let mut b = vec![b'z'];
     b.extend_from_slice(&v.to_le_bytes());
-    return b;
+    b
 }
 
 /// An integer argument (`n`).
 pub fn int(v: i32) -> Vec<u8> {
     let mut b = vec![b'n'];
     b.extend_from_slice(&v.to_le_bytes());
-    return b;
+    b
 }
 
 /// The eight handler words of a call to `opcode` with `args` (its line at [`DATA`], the result 0).

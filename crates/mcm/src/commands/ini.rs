@@ -30,7 +30,9 @@ enum Missing {
 
 /// The argument as the DLL's parser splits it (`strtok` on `/:\\`): file, section, key.
 /// `Err` with what is missing and the parts found so far, for the error line.
-fn split(text: &[u8]) -> Result<(&[u8], &[u8], &[u8]), (Missing, &[u8])> {
+type Split<'a> = Result<(&'a [u8], &'a [u8], &'a [u8]), (Missing, &'a [u8])>;
+
+fn split(text: &[u8]) -> Split<'_> {
     let mut tokens = text
         .split(|b| matches!(b, b'/' | b':' | b'\\'))
         .filter(|t| !t.is_empty());
@@ -152,7 +154,7 @@ pub fn get_mod_ini_setting(e: &mut Engine, w: &[u32]) -> Ret {
                         nvse::table::guest_str(e, section),
                         nvse::table::guest_str(e, key),
                     ];
-                    words.extend_from_slice(&double_words(f64::from(value)));
+                    words.extend_from_slice(&double_words(value));
                     note(e, &format, &words);
                 }
             }
