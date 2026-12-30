@@ -26,6 +26,7 @@ fn ini_name(file: &[u8]) -> Vec<u8> {
 enum Missing {
     Section,
     Key(Vec<u8>),
+    Invalid,
 }
 
 /// The argument as the DLL's parser splits it (`strtok` on `/:\\`): file, section, key.
@@ -33,9 +34,18 @@ enum Missing {
 type Split<'a> = Result<(&'a [u8], &'a [u8], &'a [u8]), (Missing, &'a [u8])>;
 
 fn split(text: &[u8]) -> Split<'_> {
-    let mut tokens = text
-        .split(|b| matches!(b, b'/' | b':' | b'\\'))
-        .filter(|t| !t.is_empty());
+    let parts = || {
+        text.split(|b| matches!(b, b'/' | b':' | b'\\'))
+            .filter(|t| !t.is_empty())
+    };
+    // Reject instead of truncating into another setting or injecting a new INI line.
+    if parts()
+        .take(3)
+        .any(|p| p.len() >= 100 || p.iter().any(|b| matches!(b, 0 | b'\r' | b'\n')))
+    {
+        return Err((Missing::Invalid, b""));
+    }
+    let mut tokens = parts();
     let file = tokens.next().ok_or((Missing::Section, &[] as &[u8]))?;
     match tokens.next() {
         None => Err((Missing::Section, file)),
@@ -86,14 +96,33 @@ fn atof(text: &[u8]) -> f64 {
             i = j;
         }
     }
-    String::from_utf8_lossy(&text[start..i]).parse().unwrap_or(0.0)
+    String::from_utf8_lossy(&text[start..i])
+        .parse()
+        .unwrap_or(0.0)
 }
 
 /// One line for the console, in console mode only (as every caller of `console_print` here).
-fn note(e: &mut Engine, format: &str, words: &[u32]) {
-    if is_console_mode(e) {
-        console_print(e, format, words);
+fn note(e: &mut Engine, format: &'static str, fields: &[&[u8]], value: Option<f64>) {
+    if !is_console_mode(e) {
+        return;
     }
+    // Keep script bytes out of the printf format and permanent NVSE string table.
+    let size = fields.iter().map(|s| s.len() as u32 + 1).sum::<u32>();
+    e.with_stack(size.next_multiple_of(4), |e, at| {
+        let mut ptr = at.addr();
+        let mut words = Vec::with_capacity(fields.len() + 2);
+        for field in fields {
+            e.mem.write(ptr, field);
+            words.push(ptr);
+            ptr += field.len() as u32;
+            e.mem.set_u8(ptr, 0);
+            ptr += 1;
+        }
+        if let Some(n) = value {
+            words.extend(double_words(n));
+        }
+        console_print(e, format, &words);
+    });
 }
 
 /// The label of the running command in the DLL's lines: `"SetConfig"` for the set, else
@@ -109,26 +138,16 @@ fn label(set: bool) -> &'static str {
 /// The parser's error line: `"%s ERROR: Missing apName for %s"` when the section is missing,
 /// `"%s ERROR: Missing keyName for %s.ini [%s]"` when the key is.
 fn missing_note(e: &mut Engine, set: bool, missing: Missing, file: &[u8]) {
+    let command = label(set).as_bytes();
     match missing {
-        Missing::Section => {
-            let format = format!(
-                "{} ERROR: Missing apName for {}",
-                label(set),
-                String::from_utf8_lossy(file)
-            );
-            let words = [nvse::table::guest_str(e, file)];
-            note(e, &format, &words);
-        }
-        Missing::Key(section) => {
-            let format = format!(
-                "{} ERROR: Missing keyName for {}.ini [{}]",
-                label(set),
-                String::from_utf8_lossy(file),
-                String::from_utf8_lossy(&section)
-            );
-            let words = [nvse::table::guest_str(e, file), nvse::table::guest_str(e, &section)];
-            note(e, &format, &words);
-        }
+        Missing::Invalid => (),
+        Missing::Section => note(e, "%s ERROR: Missing apName for %s", &[command, file], None),
+        Missing::Key(section) => note(
+            e,
+            "%s ERROR: Missing keyName for %s.ini [%s]",
+            &[command, file, &section],
+            None,
+        ),
     }
 }
 
@@ -146,17 +165,13 @@ pub fn get_mod_ini_setting(e: &mut Engine, w: &[u32]) -> Ret {
                 let name = ini_name(file);
                 let raw = engine_core::mod_files::profile_string(e, &name, section, key)
                     .unwrap_or_else(|| b"0".to_vec());
-                value = atof(&raw);
-                if is_console_mode(e) {
-                    let format = "GetConfig %s.ini -> [%s] %s=%.4f".to_string();
-                    let mut words = vec![
-                        nvse::table::guest_str(e, file),
-                        nvse::table::guest_str(e, section),
-                        nvse::table::guest_str(e, key),
-                    ];
-                    words.extend_from_slice(&double_words(value));
-                    note(e, &format, &words);
-                }
+                value = atof(&raw[..raw.len().min(31)]);
+                note(
+                    e,
+                    "GetConfig %s.ini -> [%s] %s=%.4f",
+                    &[file, section, key],
+                    Some(value),
+                );
             }
             Err((missing, file)) => {
                 missing_note(e, false, missing, file);
@@ -174,7 +189,7 @@ pub fn set_mod_ini_setting(e: &mut Engine, w: &[u32]) -> Ret {
     let args = CommandArgs::new(w);
     let read = Read::of(e, &args);
     let value = read.float(1, 0.0);
-    if read.ok {
+    if read.ok && read.args.len() >= 2 {
         match split(&read.text(0)) {
             Ok((file, section, key)) => {
                 let name = ini_name(file);
@@ -187,16 +202,12 @@ pub fn set_mod_ini_setting(e: &mut Engine, w: &[u32]) -> Ret {
                     key,
                     text.as_bytes(),
                 );
-                if is_console_mode(e) {
-                    let format = "SetConfig %s.ini -> [%s] %s=%.4f".to_string();
-                    let mut words = vec![
-                        nvse::table::guest_str(e, file),
-                        nvse::table::guest_str(e, section),
-                        nvse::table::guest_str(e, key),
-                    ];
-                    words.extend_from_slice(&double_words(f64::from(value)));
-                    note(e, &format, &words);
-                }
+                note(
+                    e,
+                    "SetConfig %s.ini -> [%s] %s=%.4f",
+                    &[file, section, key],
+                    Some(f64::from(value)),
+                );
             }
             Err((missing, file)) => {
                 missing_note(e, true, missing, file);

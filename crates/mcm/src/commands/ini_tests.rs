@@ -62,7 +62,9 @@ fn list(_: &Engine, _: &[u8]) -> Vec<mf::Listed> {
 }
 
 fn name_key(name: &[u8]) -> Vec<u16> {
-    name.iter().map(|b| u16::from(b.to_ascii_uppercase())).collect()
+    name.iter()
+        .map(|b| u16::from(b.to_ascii_uppercase()))
+        .collect()
 }
 
 static CALLS: ModFileCalls = ModFileCalls {
@@ -91,7 +93,10 @@ fn set_then_get_round_trip() {
     let (ok, _) = test_support::call(
         &mut e,
         super::SET_MOD_INI_SETTING,
-        &[test_support::s(b"MCM/Messages/Initial"), test_support::num(1.5)],
+        &[
+            test_support::s(b"MCM/Messages/Initial"),
+            test_support::num(1.5),
+        ],
     );
     assert_eq!(ok, 1);
     let (ok, value) = test_support::call(
@@ -102,6 +107,78 @@ fn set_then_get_round_trip() {
     assert_eq!((ok, value), (1, 1.5));
     // The file is where the DLL puts it.
     assert!(mf::exists(&e, b"Data\\Config\\MCM.ini"));
+}
+
+#[test]
+fn a_fresh_engine_reads_the_written_value_without_losing_other_sections() {
+    fresh();
+    let mut e = test_support::engine();
+    let path = br"Data\Config\MCM.ini";
+    write(&mut e, path, b"[Other]\r\nMode=3\r\n").unwrap();
+    test_support::call(
+        &mut e,
+        SET_MOD_INI_SETTING,
+        &[test_support::s(b"MCM//UI:Scale"), test_support::num(1.25)],
+    );
+    drop(e);
+    let mut e = test_support::engine();
+    assert_eq!(
+        test_support::call(
+            &mut e,
+            GET_MOD_INI_SETTING,
+            &[test_support::s(br"mcm\UI\Scale")]
+        ),
+        (1, 1.25)
+    );
+    assert_eq!(
+        mf::profile_string(&e, path, b"Other", b"Mode"),
+        Some(b"3".to_vec())
+    );
+}
+
+#[test]
+fn malformed_writes_never_create_a_file() {
+    fresh();
+    let mut e = test_support::engine();
+    for key in [
+        b"MCM/UI/Key\nNext".to_vec(),
+        [b"MCM/UI/".as_slice(), &[b'x'; 100]].concat(),
+    ] {
+        test_support::call(
+            &mut e,
+            SET_MOD_INI_SETTING,
+            &[test_support::s(&key), test_support::num(2.)],
+        );
+    }
+    test_support::call(
+        &mut e,
+        SET_MOD_INI_SETTING,
+        &[test_support::s(b"MCM/UI/Scale")],
+    );
+    FILES.with(|files| assert!(files.borrow().is_empty()));
+}
+
+#[test]
+fn console_diagnostics_pass_percent_characters_as_data() {
+    let mut e = test_support::engine();
+    let tls = e.tls();
+    e.mem.set_u8(tls + 0x268, 1);
+    e.mem.set_u8(0x011d_ea2e, 1);
+    e.register(0x0071_b160, |_, _| Ret {
+        eax: 1,
+        ..Ret::default()
+    });
+    e.register(0x0071_d0a0, |e, w| {
+        assert_eq!(
+            nvse::table::guest_text(e, w[1]),
+            b"%s ERROR: Missing apName for %s"
+        );
+        assert_eq!(nvse::table::guest_text(e, e.mem.u32(w[2] + 4)), b"100%s");
+        e.mem.set_u8(test_support::DATA + 0x9000, 1);
+        Ret::default()
+    });
+    test_support::call(&mut e, GET_MOD_INI_SETTING, &[test_support::s(b"100%s")]);
+    assert_eq!(e.mem.u8(test_support::DATA + 0x9000), 1);
 }
 
 /// A file that is not there reads as the `"0"` default.
@@ -123,11 +200,8 @@ fn missing_parts_answer_handled_zero() {
     let mut e = test_support::engine();
     fresh();
     for text in [&b"MCM"[..], &b"MCM/Messages"[..], &b""[..]] {
-        let (ok, value) = test_support::call(
-            &mut e,
-            super::GET_MOD_INI_SETTING,
-            &[test_support::s(text)],
-        );
+        let (ok, value) =
+            test_support::call(&mut e, super::GET_MOD_INI_SETTING, &[test_support::s(text)]);
         assert_eq!((ok, value), (1, 0.0), "{:?}", String::from_utf8_lossy(text));
         let (ok, _) = test_support::call(
             &mut e,
@@ -149,18 +223,18 @@ fn the_delimiters_split_alike() {
         &b"MCM\\Messages\\Initial"[..],
         &b"MCM//Messages//Initial"[..],
     ] {
-        let (ok, value) = test_support::call(
-            &mut e,
-            super::GET_MOD_INI_SETTING,
-            &[test_support::s(text)],
-        );
+        let (ok, value) =
+            test_support::call(&mut e, super::GET_MOD_INI_SETTING, &[test_support::s(text)]);
         assert_eq!((ok, value), (1, 0.0), "{:?}", String::from_utf8_lossy(text));
     }
     // A written key comes back through the other delimiters.
     let (ok, _) = test_support::call(
         &mut e,
         super::SET_MOD_INI_SETTING,
-        &[test_support::s(b"MCM\\Messages\\Initial"), test_support::num(2.0)],
+        &[
+            test_support::s(b"MCM\\Messages\\Initial"),
+            test_support::num(2.0),
+        ],
     );
     assert_eq!(ok, 1);
     let (_, value) = test_support::call(
@@ -179,7 +253,10 @@ fn the_value_is_written_with_four_decimals() {
     let (ok, _) = test_support::call(
         &mut e,
         super::SET_MOD_INI_SETTING,
-        &[test_support::s(b"MCM/Messages/Initial"), test_support::num(1.0)],
+        &[
+            test_support::s(b"MCM/Messages/Initial"),
+            test_support::num(1.0),
+        ],
     );
     assert_eq!(ok, 1);
     let stored = mf::profile_string(&e, b"Data\\Config\\MCM.ini", b"Messages", b"Initial");
