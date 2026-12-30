@@ -607,6 +607,21 @@ fn a_stale_inventory_stack_uses_reference_health() {
     );
 }
 
+#[test]
+fn a_stopped_dps_call_restores_the_held_item() {
+    let (mut e, s) = dps_engine();
+    let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
+    script_ref(&mut e, 1, weapon);
+    let held = e.mem.alloc(0x10);
+    e.mem.set_u32(s.process + WEAPON_INFO, held);
+    e.register(GET_WEAPON_DPS, |_, _| panic!("interrupted calculation"));
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dps(&mut e, 0, &[form(1)])))
+            .is_err()
+    );
+    assert_eq!(e.mem.u32(s.process + WEAPON_INFO), held);
+}
+
 /// The calling reference with an inventory reference: its item is the weapon, its health over
 /// 100 the condition, and its extra data blocks the process's ammo entry (the weapon's own ammo).
 #[test]

@@ -552,8 +552,9 @@ fn get_calculated_weapon_dps(e: &mut Engine, w: &[u32]) -> Ret {
     if process != 0 {
         e.mem.set_u32(process + WEAPON_INFO, 0);
     }
-    let dps = e
-        .call(
+    // A translated call can unwind. Restore the held item before propagating the stop.
+    let calculation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        e.call(
             GET_WEAPON_DPS,
             &args![
                 player + AV_OWNER,
@@ -571,10 +572,12 @@ fn get_calculated_weapon_dps(e: &mut Engine, w: &[u32]) -> Ret {
                 ammo,
             ],
         )
-        .f32();
+        .f32()
+    }));
     if process != 0 {
         e.mem.set_u32(process + WEAPON_INFO, weapon_info);
     }
+    let dps = calculation.unwrap_or_else(|stop| std::panic::resume_unwind(stop));
     let result = f64::from(dps);
     a.set_result(e, result);
     console_echo(e, "GetCalculatedWeaponDPS >> %f", &args![result]);
