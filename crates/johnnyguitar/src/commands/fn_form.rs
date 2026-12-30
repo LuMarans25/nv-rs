@@ -504,7 +504,11 @@ fn get_calculated_weapon_dps(e: &mut Engine, w: &[u32]) -> Ret {
         if a.this_obj == 0 {
             return handled(true);
         }
-        let inv = nvse::invref::get(e, crate::systems::form_id(e, a.this_obj)).map(|r| r.data);
+        // JG uses InventoryRefGetForID: a stale stack falls back to the world reference.
+        let id = crate::systems::form_id(e, a.this_obj);
+        let inv = nvse::invref::for_ref_id(e, id)
+            .then(|| nvse::invref::get(e, id).map(|r| r.data))
+            .flatten();
         match inv {
             Some(data) => {
                 weapon = data.item;

@@ -575,6 +575,38 @@ fn the_calling_reference_takes_its_base_weapon() {
     assert_eq!(s.calls.borrow().len(), 1);
 }
 
+#[test]
+fn a_stale_inventory_stack_uses_reference_health() {
+    let (mut e, s) = dps_engine();
+    let weapon = new_form(&mut e, 0x388, VTBL_WEAPON, WEAP);
+    e.register_double(0x0040_1000, |e, a| e.mem.alloc(a[0]).into_ret());
+    e.register_double(0x0055_a2f0, |e, a| {
+        e.mem.set_u32(a[0] + 0xc, 0x0010_0001);
+        Ret::default()
+    });
+    e.register(0x0041_0220, |_, _| 0u32.into_ret());
+    let container = e.mem.alloc(0x100);
+    let xdata = e.mem.alloc(0x20);
+    let entry = nvse::invref::create_temp_entry(&mut e, weapon, 1, xdata);
+    let reference = nvse::invref::create(
+        &mut e,
+        container,
+        nvse::invref::Data {
+            item: weapon,
+            entry,
+            xdata,
+        },
+        true,
+    );
+    assert!(!nvse::invref::for_ref_id(&mut e, 0x0010_0001));
+    assert_eq!(dps(&mut e, reference, &[]), 3.5);
+    assert_eq!(
+        f32::from_bits(s.calls.borrow()[0][2]),
+        50.0,
+        "invalid stack must use reference health"
+    );
+}
+
 /// The calling reference with an inventory reference: its item is the weapon, its health over
 /// 100 the condition, and its extra data blocks the process's ammo entry (the weapon's own ammo).
 #[test]
