@@ -47,6 +47,7 @@ pub static FIXES: &[Fix] = &[
     JIP_GAME_PATCHES,
     JG_EDITOR_IDS,
     JG_INSTALLED,
+    MCM_INSTALLED,
     SHOWOFF_INSTALLED,
     UIO,
     SCRIPT_ERROR_GUARD,
@@ -722,6 +723,15 @@ fn install_jg_installed(e: &mut Engine) {
     johnnyguitar::set_answers_installed(e, true);
 }
 
+/// The user supplies the ESP and assets. Only the script interface is built in.
+pub const MCM_INSTALLED: Fix = Fix {
+    name: "MCM 1.5 commands (for testing)",
+    env: "NV_MCM_INSTALLED",
+    addresses: &[],
+    summary: "MCM Extensions v1: nine native commands for The Mod Configuration Menu 1.5",
+    install: |e| mcm::set_on(e, true),
+};
+
 /// ShowOff NVSE answers "installed" (off in every preset, [`OFF_IN_EVERY_PRESET`], until mods that
 /// need it are proven in the game): in xNVSE's list of plugins (version 1.84), its 215 command slots
 /// in the table with the built commands named and answering, its version line at the start. The
@@ -763,6 +773,7 @@ const NO_ADDRESS: &[&str] = &[
     JIP_GAME_PATCHES.name,
     JG_EDITOR_IDS.name,
     JG_INSTALLED.name,
+    MCM_INSTALLED.name,
     SHOWOFF_INSTALLED.name,
     UIO.name,
     SCRIPT_ERROR_GUARD.name,
@@ -3458,6 +3469,32 @@ bJGEditorIDs=0
         assert!(!fixes.is_on(&JG_INSTALLED));
         let on = Choice::from_parts(None, env_of(&[("NV_JG_INSTALLED", "1")])).unwrap();
         assert!(on.is_on(&JG_INSTALLED));
+    }
+
+    #[test]
+    fn mcm_follows_the_preset_and_respects_explicit_overrides() {
+        let ini = "[nv-rs Fixes]\nbMCMInstalled=1\n";
+        let choices = [
+            (Choice::vanilla(), false),
+            (Choice::from_parts(None, env_of(&[])).unwrap(), true),
+            (with_ini(None, "[nv-rs Fixes]\nbMCMInstalled=0\n", &[]), false),
+            (with_ini(None, ini, &[("NV_PRESET", "vanilla")]), true),
+            (with_ini(None, ini, &[("NV_MCM_INSTALLED", "0")]), false),
+        ];
+        for (choice, expected) in choices {
+            let mut e = Engine::new();
+            install(&mut e, &choice);
+            e.map(0x0118_e000, 0x9000);
+            nvse::table::install(&mut e);
+            nvse::table::grow_to(&mut e, 0x2300);
+            mcm::install(&mut e);
+            assert_eq!(mcm::on(&e), expected);
+            assert_eq!(
+                nvse::plugins::listed(&e, b"MCM Extensions").is_some(),
+                expected
+            );
+            assert_eq!(e.script_tables().max_opcode, 0x2300);
+        }
     }
 
     /// ShowOff defaults off outside TTW. Explicit overrides take priority in either case.

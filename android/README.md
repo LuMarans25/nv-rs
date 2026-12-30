@@ -80,6 +80,7 @@ You can move, look and hold buttons at the same time. Slide across the D-pad to 
 
 **Partial support:** These features are built into the engine, not loaded from Windows DLLs. Set the optional keys below under `[nv-rs Fixes]` in `Fallout.ini`.
 
+- **Mod Configuration Menu 1.5 (experimental):** Choose **The Mod Configuration Menu (XML FOMOD)** from Nexus, not the legacy `.7z` containing a nested scripted installer. With UIO enabled, choose **No** for both StartMenu XML overwrites. Enable the ESP. The nine native MCM Extensions commands are on in the **fixes** preset and off in **vanilla**. Override with `bMCMInstalled=0` or `1` under `[nv-rs Fixes]` in `Fallout.ini` and restart. Android accepts `MCM.dll` in the package but never loads it. MCM Extender is not included.
 - **JohnnyGuitar NVSE:** The fixes preset includes editor IDs and JIP LN co-save corrections. Set `bJGInstalled=1` to enable additional commands.
 - **ShowOff NVSE 1.84:** 40 of 215 commands are implemented. Enabled automatically when `TaleOfTwoWastelands.esm` is present. Set `bShowOffInstalled=1` or `0` to override.
 - **TTW NVSE (ROOGNVSE):** Automatically enabled with the TTW master. The Vault 101 character editor uses the New Vegas race and sex menu. The plugin list command works, but the radio command only stores the requested setting.
@@ -102,7 +103,7 @@ Keep enough internal storage free for the archive and selected files while insta
 
 **Unsupported DLLs:** Local and Nexus imports stop before the installer opens if the archive contains an unsupported Windows DLL, even in an optional component. A reference to a DLL supplied separately does not count. Existing mods and folders copied manually in Files are still checked on **Play**. Tap a mod marked with a warning triangle, then choose **View warnings** for the file paths. After deeper edits, use **Settings -> Maintenance -> Re-scan mods**, then **Play**.
 
-An enabled `.esp` doesn't mean its Windows DLL is running. For example, FOV Slider relies on commands from `MCM.dll` that nv-rs doesn't provide. The default **fixes** preset keeps your previous field of view if a script tries to set it to zero after VATS. This doesn't enable MCM. To allow the original writes, set `bNVSEFOVGuard=0` under `[nv-rs Fixes]` in `Fallout.ini`.
+An enabled `.esp` doesn't mean its Windows DLL is running. For example, FOV Slider needs the optional native MCM commands described above. The default **fixes** preset keeps your previous field of view if a script tries to set it to zero after VATS. This doesn't enable MCM. To allow the original writes, set `bNVSEFOVGuard=0` under `[nv-rs Fixes]` in `Fallout.ini`.
 
 Enabled mods are layered over the base game. Two kinds of order matter:
 

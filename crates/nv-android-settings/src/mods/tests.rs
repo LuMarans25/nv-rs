@@ -81,6 +81,42 @@ fn extracts_plain_archives_for_saf_publication() {
 }
 
 #[test]
+fn plain_and_xml_imports_accept_the_bundled_mcm_plugin() {
+    let xml = br#"<config><moduleName>Menu</moduleName><requiredInstallFiles>
+        <file source="Menu.esp"/>
+        <file source="NVSE/Plugins/Menu.ini" destination="NVSE/Plugins/Menu.ini"/>
+        <file source="NVSE/Plugins/mCm.DLL" destination="NVSE/Plugins/mCm.DLL"/>
+    </requiredInstallFiles></config>"#;
+    for wizard in [false, true] {
+        let dir = workspace("mcm-import");
+        let mut files: Vec<(&str, &[u8])> = vec![
+            ("Pack/Menu.esp", b"esp"),
+            ("Pack/NVSE/Plugins/mCm.DLL", b"dll"),
+            ("Pack/NVSE/Plugins/Menu.ini", b"ini"),
+        ];
+        if wizard {
+            files.push(("Pack/fomod/ModuleConfig.xml", xml));
+        }
+        archive(&dir.join(".mod-import.tmp"), &files);
+        let name = install(&dir, "Menu.zip", 8192).unwrap();
+        if wizard {
+            assert!(name.is_empty());
+            fs::write(dir.join("active"), "").unwrap();
+            wizard::step(&dir, "", 8192).unwrap();
+            wizard::finish(&dir, 8192).unwrap();
+        }
+        let data = dir.join("extracted");
+        assert_eq!(fs::read(data.join("Menu.esp")).unwrap(), b"esp");
+        assert_eq!(
+            fs::read(data.join("NVSE/Plugins/Menu.ini")).unwrap(),
+            b"ini"
+        );
+        assert_eq!(fs::read(data.join("NVSE/Plugins/mCm.DLL")).unwrap(), b"dll");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn dll_only_archive_explains_why_it_cannot_be_installed() {
     let dir = workspace("dll-only");
     let zip = dir.join(".mod-import.tmp");
@@ -114,13 +150,13 @@ fn rejects_unsupported_dlls_before_extraction_or_wizard() {
         &zip,
         &[
             ("Pack/fomod/ModuleConfig.xml", xml),
-            ("Pack/Unused/MCM.dll", b"dll"),
+            ("Pack/Unused/ThirdParty.dll", b"dll"),
         ],
     );
     assert!(install(&dir, "Wizard.zip", 8192)
         .unwrap_err()
         .to_string()
-        .contains("MCM.dll"));
+        .contains("ThirdParty.dll"));
     archive(
         &zip,
         &[
@@ -135,12 +171,12 @@ fn rejects_unsupported_dlls_before_extraction_or_wizard() {
     for path in ["config.xml", "needed", "extracted", "previews"] {
         assert!(!dir.join(path).exists());
     }
-    let condition = br#"<config><moduleDependencies><fileDependency file="NVSE/Plugins/MCM.dll" state="Missing"/></moduleDependencies></config>"#;
+    let condition = br#"<config><moduleDependencies><fileDependency file="NVSE/Plugins/ThirdParty.dll" state="Missing"/></moduleDependencies></config>"#;
     archive(
         &zip,
         &[
             ("fomod/ModuleConfig.xml", condition),
-            ("MCM.dll.bak", b"backup"),
+            ("ThirdParty.dll.bak", b"backup"),
         ],
     );
     assert_eq!(install(&dir, "No plugin.zip", 8192).unwrap(), "");
@@ -154,6 +190,7 @@ fn dll_policy_matches_android_engine_exceptions() {
         "nvse_1_4ng.dll",
         "NVSE_STEAM_LOADER.DLL",
         "JIP_NVSE.dll",
+        "MCM.dll",
         "ui_organizer.dll",
     ] {
         assert!(unsupported_dll(&format!("Pack\\NVSE\\{name}")).is_none());
@@ -168,7 +205,7 @@ fn dll_policy_matches_android_engine_exceptions() {
         assert!(error.to_string().contains("Built-in engine features"));
     }
     for path in [
-        "MCM.dll. ",
+        "ThirdParty.dll. ",
         "NVTF.dll",
         "JohnnyGuitarNVSE.dll",
         "nvse_test.DLL",

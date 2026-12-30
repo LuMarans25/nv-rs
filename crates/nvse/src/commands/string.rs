@@ -365,7 +365,7 @@ pub(crate) fn tes_full_name(e: &mut Engine, form: u32) -> u32 {
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), GameForms.cpp: GetFullName.
 /// `"<no name>"` for a form without one, `"<NULL>"` for no form.
-pub(crate) fn full_name(e: &mut Engine, form: u32) -> Vec<u8> {
+pub fn full_name(e: &mut Engine, form: u32) -> Vec<u8> {
     if form == 0 {
         return b"<NULL>".to_vec();
     }

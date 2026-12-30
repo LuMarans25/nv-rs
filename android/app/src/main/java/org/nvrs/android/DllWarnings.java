@@ -60,6 +60,7 @@ final class DllWarnings {
             case "nvse_1_4ng.dll":
             case "nvse_steam_loader.dll":
             case "jip_nvse.dll":
+            case "mcm.dll":
             case "ui_organizer.dll": return false;
             default: return true;
         }

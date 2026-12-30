@@ -270,6 +270,9 @@ fn atoi(s: &[u8]) -> i32 {
 /// The most nodes a child list is walked through (a broken list ends there).
 const MAX_CHILDREN: u32 = 1 << 16;
 
+#[path = "ui_legacy.rs"]
+pub mod legacy;
+
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), GameTiles.cpp: Tile::GetChild.
 /// The child named `child` (`*` for any; `name:n` for the `n`-th such), walked as xNVSE's `tList`
 /// iterator walks the game's doubly linked list: a node read as data and next, so the first child,
@@ -279,6 +282,22 @@ fn child_old(e: &mut Engine, tile: u32, child: &[u8]) -> u32 {
         return 0;
     };
     let any = name.first() == Some(&b'*');
+    find_old_child(e, tile, |e, candidate| {
+        if !any && !names_match(e, candidate, name) {
+            return false;
+        }
+        let selected = index == 0;
+        index = index.wrapping_sub(1);
+        selected
+    })
+}
+
+/// Keep traversal order independent of the plugin's name matching rules.
+fn find_old_child(
+    e: &mut Engine,
+    tile: u32,
+    mut accept: impl FnMut(&mut Engine, u32) -> bool,
+) -> u32 {
     let mut node = tile + CHILDREN;
     for _ in 0..MAX_CHILDREN {
         let (data, next) = (e.mem.u32(node), e.mem.u32(node + 4));
@@ -287,11 +306,8 @@ fn child_old(e: &mut Engine, tile: u32, child: &[u8]) -> u32 {
         }
         if data != 0 {
             let candidate = e.mem.u32(data + 8);
-            if candidate != 0 && (any || names_match(e, candidate, name)) {
-                if index == 0 {
-                    return candidate;
-                }
-                index = index.wrapping_sub(1);
+            if candidate != 0 && accept(e, candidate) {
+                return candidate;
             }
         }
         if next == 0 {
@@ -440,18 +456,18 @@ fn menu_component_tile(e: &mut Engine, path: &[u8]) -> u32 {
 }
 
 /// A value's number.
-fn value_num(e: &Engine, value: u32) -> f32 {
+pub fn value_num(e: &Engine, value: u32) -> f32 {
     e.mem.f32(value + VALUE_NUM)
 }
 
 /// `Tile::SetFloatValue(value->id, num, true)` on the value's tile.
-fn set_float(e: &mut Engine, value: u32, num: f32) {
+pub fn set_float(e: &mut Engine, value: u32, num: f32) {
     let (tile, id) = (e.mem.u32(value + VALUE_TILE), e.mem.u32(value));
     e.call(SET_FLOAT_VALUE, &args![tile, id, num.to_bits(), 1u32]);
 }
 
 /// `Tile::SetStringValue(value->id, text, true)` on the value's tile.
-fn set_string(e: &mut Engine, value: u32, text: &[u8]) {
+pub fn set_string(e: &mut Engine, value: u32, text: &[u8]) {
     let (tile, id) = (e.mem.u32(value + VALUE_TILE), e.mem.u32(value));
     with_text(e, text, |e, at| {
         e.call(SET_STRING_VALUE, &args![tile, id, at, 1u32]);

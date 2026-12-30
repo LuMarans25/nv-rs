@@ -1,0 +1,16 @@
+[package]
+name = "mcm"
+version = "0.1.0"
+description = "MCM Extensions (The Mod Configuration Menu 1.5's NVSE plugin, MCM.dll v1) built in"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+engine-core = { path = "../engine-core" }
+# xNVSE built in: MCM's place in xNVSE's plugins and the script command table.
+nvse = { path = "../nvse" }
+
+[dev-dependencies]
+# A second engine sharing one's slots, as a real thread's engine does (`share_slots_for_test`).
+engine-core = { path = "../engine-core", features = ["test-support"] }

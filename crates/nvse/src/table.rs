@@ -300,7 +300,7 @@ pub fn try_guest_str(e: &mut Engine, text: &[u8]) -> Option<u32> {
 }
 
 /// A parameter list in the built-ins' data (12 bytes each: name, type, optional); 0 for none.
-fn guest_params(e: &mut Engine, params: &[Param]) -> u32 {
+pub fn guest_params(e: &mut Engine, params: &[Param]) -> u32 {
     if params.is_empty() {
         return 0;
     }
