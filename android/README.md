@@ -80,6 +80,7 @@ You can move, look and hold buttons at the same time. Slide across the D-pad to 
 
 **Partial support:** These features are built into the engine, not loaded from Windows DLLs. Set the optional keys below under `[nv-rs Fixes]` in `Fallout.ini`.
 
+- **Mod Configuration Menu 1.5 (experimental):** Install your own original ESP, configuration and menu assets, enable the ESP and keep UIO enabled. The nine native MCM Extensions commands are on in the **fixes** preset and off in **vanilla**. Override with `bMCMInstalled=0` or `1` under `[nv-rs Fixes]` in `Fallout.ini` and restart. No DLL is loaded. MCM Extender is not included.
 - **JohnnyGuitar NVSE:** The fixes preset includes editor IDs and JIP LN co-save corrections. Set `bJGInstalled=1` to enable additional commands.
 - **ShowOff NVSE 1.84:** 40 of 215 commands are implemented. Enabled automatically when `TaleOfTwoWastelands.esm` is present. Set `bShowOffInstalled=1` or `0` to override.
 - **TTW NVSE (ROOGNVSE):** Automatically enabled with the TTW master. The Vault 101 character editor uses the New Vegas race and sex menu. The plugin list command works, but the radio command only stores the requested setting.

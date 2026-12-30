@@ -1131,6 +1131,7 @@ dependencies = [
  "game-profile",
  "jip",
  "johnnyguitar",
+ "mcm",
  "nvse",
  "play-patch",
  "qos",
