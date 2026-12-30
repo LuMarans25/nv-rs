@@ -61,6 +61,16 @@ pub mod controls_alt {
     pub const ALL: u32 = 0xffff;
 }
 
+/// JohnnyGuitar 5.28 `DisabledSaves.hpp`: flags shared by `ToggleDisableSaves` and the save sites.
+pub mod save_flags {
+    pub const NORMAL: u32 = 1;
+    pub const AUTO: u32 = 1 << 1;
+    pub const SYSTEM: u32 = 1 << 2;
+    pub const FORCED: u32 = 1 << 3;
+    pub const QUICK: u32 = 1 << 4;
+    pub const ALL: u32 = NORMAL | AUTO | SYSTEM | FORCED | QUICK;
+}
+
 /// The bits of [`Engine::jip_patches`]: which of JIP LN NVSE's game patches (its changes to the
 /// game's own code: `InitGamePatches`, `SetOptionalPatch`, `InitJIPHooks`' plain patches,
 /// `internal/patches_game.h` and `internal/hooks.h` (JIP LN NVSE); step 3.9) are on. A seam of a
