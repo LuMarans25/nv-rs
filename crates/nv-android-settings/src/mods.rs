@@ -72,6 +72,9 @@ fn install(stage: &Path, filename: &str, room: u64) -> io::Result<String> {
     }
     let data = match layout(&listing).map_err(|e| io::Error::other(e.0))? {
         Layout::Plain { data, .. } => data,
+        Layout::Unknown if listing.iter().any(|p| p.to_ascii_lowercase().ends_with(".fomod")) => {
+            return Err(io::Error::other("This archive contains a nested .fomod installer. Android cannot install nested FOMOD packages directly. Choose the XML FOMOD download if available."));
+        }
         Layout::Unknown => {
             return Err(io::Error::other("No recognizable game Data files in this archive."));
         }

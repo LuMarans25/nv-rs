@@ -31,6 +31,20 @@ fn base_path(dir: &Path) -> PathBuf {
 }
 
 #[test]
+fn nested_fomod_suggests_xml_download() {
+    let dir = workspace("nested-fomod");
+    archive(
+        &dir.join(".mod-import.tmp"),
+        &[("Menu.fomod", b"nested"), ("Readme.txt", b"")],
+    );
+    assert!(install(&dir, "Menu.7z", 8192)
+        .unwrap_err()
+        .to_string()
+        .contains("XML FOMOD"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn extracts_plain_archives_for_saf_publication() {
     let dir = std::env::temp_dir().join(format!("nv-android-archive-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
