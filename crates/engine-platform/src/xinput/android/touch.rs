@@ -2,7 +2,9 @@
 //! one another. Gameplay gestures never capture the centre of an open menu.
 
 use super::{axis_unit, Controls, TouchRoute};
-use d3d9_wgpu::touch_pad::{self, hit, layout, scale, Control, Feedback, COUNT};
+use d3d9_wgpu::touch_pad::{
+    self, hit_buttons, layout, scale, Action, Button, Control, Feedback, SLOTS,
+};
 use std::time::Instant;
 use winit::event::{DeviceId, Touch, TouchPhase};
 
@@ -70,13 +72,14 @@ impl Tuning {
     }
 }
 
-#[derive(Default)]
 pub(super) struct TouchPad {
     tuning: Tuning,
-    fingers: [Option<Finger>; COUNT],
+    fingers: [Option<Finger>; SLOTS],
     gyro_finger: Option<Id>,
     // A quick down/up between game polls must still be visible on the next poll.
-    taps: [bool; COUNT],
+    taps: [bool; SLOTS],
+    // On-screen key buttons share DirectInput keys; count fingers holding each key.
+    key_counts: [u16; 256],
     look_delta: (f32, f32),
     // XInput can be polled several times per frame, including by menu code.
     // Keep the frame's actual travel independent of those stick queries.
@@ -86,10 +89,27 @@ pub(super) struct TouchPad {
     packet: u32,
 }
 
-fn direction(c: Control) -> bool {
+impl Default for TouchPad {
+    fn default() -> Self {
+        Self {
+            tuning: Tuning::default(),
+            fingers: [None; SLOTS],
+            gyro_finger: None,
+            taps: [false; SLOTS],
+            key_counts: [0; 256],
+            look_delta: (0., 0.),
+            camera_delta: (0., 0.),
+            last_poll: None,
+            last: Controls::default(),
+            packet: 0,
+        }
+    }
+}
+
+fn direction(action: Action) -> bool {
     matches!(
-        c,
-        Control::Up | Control::Down | Control::Left | Control::Right
+        action,
+        Action::Control(Control::Up | Control::Down | Control::Left | Control::Right)
     )
 }
 
@@ -100,6 +120,7 @@ fn stick(dx: f32, dy: f32, radius: f32) -> (f32, f32) {
 
 impl TouchPad {
     pub(super) fn clear(&mut self) {
+        self.release_keys();
         self.fingers.fill(None);
         self.gyro_finger = None;
         self.taps.fill(false);
@@ -107,6 +128,29 @@ impl TouchPad {
         self.camera_delta = (0., 0.);
         self.last_poll = None;
         self.feedback();
+    }
+
+    fn release_keys(&mut self) {
+        for (code, count) in self.key_counts.iter_mut().enumerate() {
+            if *count != 0 {
+                *count = 0;
+                crate::d3d9real::touch_key(code as u8, TouchPhase::Cancelled, 0);
+            }
+        }
+    }
+
+    fn press_key(&mut self, code: u8) {
+        let count = &mut self.key_counts[usize::from(code)];
+        *count = count.saturating_add(1);
+        crate::d3d9real::touch_key(code, TouchPhase::Started, *count);
+    }
+
+    fn release_key(&mut self, code: u8, phase: TouchPhase) {
+        let count = &mut self.key_counts[usize::from(code)];
+        if *count != 0 {
+            *count -= 1;
+            crate::d3d9real::touch_key(code, phase, *count);
+        }
     }
 
     fn feedback(&self) {
@@ -128,14 +172,29 @@ impl TouchPad {
     }
 
     pub(super) fn event(&mut self, touch: &Touch, size: (u32, u32)) -> bool {
-        let handled = self.handle(touch, size, touch_pad::menu());
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let buttons = layout(w, h);
+        let handled = self.handle_buttons(touch, size, touch_pad::menu(), &buttons);
         if handled {
             self.feedback();
         }
         handled
     }
 
+    #[cfg(test)]
     fn handle(&mut self, touch: &Touch, size: (u32, u32), menu: bool) -> bool {
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let buttons = layout(w, h);
+        self.handle_buttons(touch, size, menu, &buttons)
+    }
+
+    fn handle_buttons(
+        &mut self,
+        touch: &Touch,
+        size: (u32, u32),
+        menu: bool,
+        buttons: &[Button; SLOTS],
+    ) -> bool {
         use Control::*;
         let (w, h) = (size.0 as f32, size.1 as f32);
         if w == 0. || h == 0. {
@@ -145,23 +204,24 @@ impl TouchPad {
         let id = (touch.device_id, touch.id);
         let (x, y) = (touch.location.x as f32, touch.location.y as f32);
         let s = scale(w, h);
-        let buttons = layout(w, h);
         if touch.phase == TouchPhase::Started {
-            let Some(control) = hit(size, x, y, menu) else {
+            let Some(i) = hit_buttons(buttons, w, h, x, y, menu) else {
                 return false;
             };
-            let i = control as usize;
+            let b = buttons[i];
             if self.fingers[i].is_none() {
-                let b = buttons[i];
-                let fixed = menu && matches!(control, Move | Look);
+                let fixed = menu && matches!(b.control(), Some(Move | Look));
                 let (cx, cy) = if fixed { (b.x, b.y) } else { (x, y) };
                 self.fingers[i] = Some(Finger {
                     id,
                     sampled: false,
                     origin: (cx / w, cy / h),
                     axes: stick(x - cx, cy - y, b.half_width),
-                    swipe: !menu && control == Look,
+                    swipe: !menu && b.control() == Some(Look),
                 });
+                if let Some(code) = b.key() {
+                    self.press_key(code);
+                }
             }
             return true;
         }
@@ -190,10 +250,12 @@ impl TouchPad {
             f.origin = (x / w, y / h);
         }
         if touch.phase == TouchPhase::Moved {
-            if direction(b.control) {
-                if let Some(next) = hit(size, x, y, menu).filter(|c| direction(*c)) {
-                    if self.fingers[next as usize].is_none() {
-                        self.fingers[next as usize] = Some(f);
+            if direction(b.action) {
+                if let Some(next) = hit_buttons(buttons, w, h, x, y, menu)
+                    .filter(|&next| direction(buttons[next].action))
+                {
+                    if self.fingers[next].is_none() {
+                        self.fingers[next] = Some(f);
                         return true;
                     }
                 }
@@ -202,8 +264,12 @@ impl TouchPad {
             }
             self.fingers[i] = Some(f);
         } else {
-            self.taps[i] |=
-                !f.sampled && touch.phase == TouchPhase::Ended && !matches!(b.control, Move | Look);
+            if let Some(code) = b.key() {
+                self.release_key(code, touch.phase);
+            }
+            self.taps[i] |= !f.sampled
+                && touch.phase == TouchPhase::Ended
+                && !matches!(b.control(), Some(Move | Look));
         }
         true
     }
@@ -270,12 +336,18 @@ impl TouchPad {
         let delta = std::mem::take(&mut self.look_delta);
         for (i, b) in layout(480., 360.).iter().enumerate() {
             let f = self.fingers[i].as_mut();
+            let Some(control) = b.control() else {
+                if let Some(f) = f {
+                    f.sampled = true;
+                }
+                continue;
+            };
             let on = f.is_some() || self.taps[i];
             let axes = f
                 .map(|f| {
                     f.sampled = true;
                     let axis = |v| {
-                        if b.control == Move && !menu {
+                        if control == Move && !menu {
                             axis_unit(self.tuning.movement_axis(v))
                         } else {
                             axis_unit(v)
@@ -284,7 +356,7 @@ impl TouchPad {
                     (axis(f.axes.0), axis(f.axes.1))
                 })
                 .unwrap_or_default();
-            match b.control {
+            match control {
                 Move => (c.left_x, c.left_y) = axes,
                 Look => (c.right_x, c.right_y) = axes,
                 A => c.south = on,
@@ -551,6 +623,54 @@ mod tests {
             assert_eq!(pad.take_camera_turn(true), None);
             assert_eq!(pad.take_camera_turn(false), None);
         }
+    }
+
+    #[test]
+    fn custom_key_buttons_hold_and_tap_directinput_keys() {
+        let layout = format!("{};0.5,0.5,1,49;0.3,0.5,1,49", ";".repeat(14));
+        let buttons = touch_pad::buttons_of(&layout, 780., 360.);
+        let first = buttons[touch_pad::COUNT];
+        let second = buttons[touch_pad::COUNT + 1];
+        assert_eq!(first.key(), Some(0x31));
+        assert_eq!(second.key(), Some(0x31));
+        let size = (780, 360);
+        let mut pad = TouchPad::default();
+        let _ = crate::d3d9real::held_keys();
+        assert!(pad.handle_buttons(&touch(0, Started, first.x, first.y), size, false, &buttons));
+        assert_eq!(pad.key_counts[0x31], 1);
+        assert!(pad.handle_buttons(
+            &touch(1, Started, second.x, second.y),
+            size,
+            false,
+            &buttons
+        ));
+        assert_eq!(pad.key_counts[0x31], 2);
+        assert!(pad.handle_buttons(&touch(0, Ended, first.x, first.y), size, false, &buttons));
+        assert_eq!(pad.key_counts[0x31], 1);
+        assert!(pad.handle_buttons(
+            &touch(1, Cancelled, second.x, second.y),
+            size,
+            false,
+            &buttons
+        ));
+        assert_eq!(pad.key_counts[0x31], 0);
+        // The first button completed a tap before the second was cancelled.
+        assert!(crate::d3d9real::held_keys()[0x31]);
+        assert!(!crate::d3d9real::held_keys()[0x31]);
+        assert!(pad.handle_buttons(&touch(3, Started, first.x, first.y), size, false, &buttons));
+        assert!(pad.handle_buttons(
+            &touch(3, Cancelled, first.x, first.y),
+            size,
+            false,
+            &buttons
+        ));
+        assert!(!crate::d3d9real::held_keys()[0x31]);
+        // A quick tap between game frames still reaches the next frame once.
+        assert!(pad.handle_buttons(&touch(2, Started, first.x, first.y), size, true, &buttons));
+        assert!(pad.handle_buttons(&touch(2, Ended, first.x, first.y), size, true, &buttons));
+        assert_eq!(pad.key_counts[0x31], 0);
+        assert!(crate::d3d9real::held_keys()[0x31]);
+        assert!(!crate::d3d9real::held_keys()[0x31]);
     }
 
     #[test]

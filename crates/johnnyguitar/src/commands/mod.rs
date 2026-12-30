@@ -5,6 +5,7 @@
 
 use engine_core::prelude::*;
 
+pub mod fn_av;
 pub mod fn_dial;
 pub mod fn_event;
 pub mod fn_form;
@@ -24,6 +25,7 @@ pub fn all() -> impl Iterator<Item = &'static (u32, AbiFn, Option<AbiFn>)> {
         .chain(fn_utility::COMMANDS)
         .chain(fn_form::COMMANDS)
         .chain(fn_gameplay::COMMANDS)
+        .chain(fn_av::COMMANDS)
         .chain(fn_ui::COMMANDS)
         .chain(fn_dial::COMMANDS)
         .chain(fn_event::COMMANDS)

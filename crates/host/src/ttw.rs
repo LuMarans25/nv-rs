@@ -1,0 +1,60 @@
+//! Enable ttw_nvse for installations containing the TTW master, including Android's mod overlay.
+
+use std::path::Path;
+
+pub(crate) fn detected(data: &Path) -> bool {
+    let master = data.join("TaleOfTwoWastelands.esm");
+    if super::is_game_file(&master) {
+        return true;
+    }
+    #[cfg(not(windows))]
+    if !engine_platform::game_io::routed(&master) {
+        return engine_platform::host_paths::stored_name(&master)
+            .is_some_and(|name| data.join(name).is_file());
+    }
+    false
+}
+
+#[test]
+fn vault_exit_opcode_calls_the_full_editor() {
+    use engine::prelude::{Engine, Ret};
+    use nvse::table;
+
+    let mut e = Engine::new();
+    e.map(0x0118_e000, 0x9000);
+    e.map(0x011d_8000, 0x7000);
+    e.set_global(0x011d_ea3c, 1u32); // Player singleton present; console echo off.
+    for (address, handler) in engine::units::fallout_shared::tesscriptfunctions_p5::funcs() {
+        e.register(address, handler);
+    }
+    table::install(&mut e);
+    // Stand in for the executable's command table, using the real translated handler.
+    let at = table::record_of(&e, 0x10a0);
+    let mut game = table::Record::read(&e, at);
+    game.opcode = 0x10a0;
+    game.long_name = table::guest_str(&mut e, b"ShowRaceMenu");
+    game.execute = 0x005c_edf0;
+    game.write(&mut e, at);
+    // Match startup order: TTW fills slots below ShowOff's block, without replacing it.
+    let choice = super::fixes::Choice::vanilla().with_ttw_defaults();
+    showoff::set_answers_installed(&mut e, choice.is_on(&super::fixes::SHOWOFF_INSTALLED));
+    showoff::install(&mut e);
+    ttw_nvse::set_answers_installed(&mut e, true);
+    ttw_nvse::install(&mut e);
+    // Pivot and TTW query this exact name and require 184 and 180 respectively.
+    let (_, version) = nvse::plugins::listed(&e, b"ShowOffNVSE Plugin").unwrap();
+    assert!(version >= 184);
+    let flag = table::Record::read(&e, table::record_of(&e, 0x3ce0));
+    assert_ne!(flag.execute, 0);
+    assert_ne!(flag.eval, 0);
+    let command = table::Record::read(&e, table::record_of(&e, 0x3800));
+    // Stop at Interface::CreateRaceSexMenu, before the renderer and UI are needed.
+    const PENDING_MENU_KIND: u32 = 0x011d_8950;
+    e.register(0x0070_5870, |e, args| {
+        assert_eq!(args, &[1]); // Full script editor, not barber or plastic surgery.
+        e.set_global(PENDING_MENU_KIND, 5u32);
+        Ret::default()
+    });
+    assert!(e.call(command.execute, &[0; 8]).bool());
+    assert_eq!(e.global::<u32>(PENDING_MENU_KIND), 5);
+}

@@ -104,10 +104,23 @@ fn press(e: &mut Engine, address: u32) {
 /// for modes 0 and 1.
 pub fn control_state(e: &mut Engine, this: u32, control: i32, mode: u32) -> i32 {
     let gamepad = gamepad_active(e);
+    // Android key buttons can supplement the active pad without changing the input mode.
+    let touch = gamepad
+        && e.touch_binding(control, || binding(e, this, 0, control))
+            .is_some_and(|key| {
+                let mode = if control >= 0x1c { 1 } else { mode };
+                typed_call!(
+                    FAMILY,
+                    0x00a2_4180,
+                    keyboard_state(e, this, i32::from(key), mode)
+                )
+            });
     if control >= 0x1c {
         if gamepad {
             return i32::from(
-                control == 0x1c && typed_call!(FAMILY, 0x00a2_3e10, gamepad_state(e, this, 6, 1)),
+                touch
+                    || (control == 0x1c
+                        && typed_call!(FAMILY, 0x00a2_3e10, gamepad_state(e, this, 6, 1))),
             );
         }
         return match control {
@@ -132,6 +145,9 @@ pub fn control_state(e: &mut Engine, this: u32, control: i32, mode: u32) -> i32 
     if gamepad {
         let key = e.mem.u8(at(this, GAMEPAD_BINDINGS, control));
         total = typed_call!(FAMILY, 0x00a2_4560, device_state(e, this, 3, key, mode));
+        if touch {
+            total = 1;
+        }
     } else {
         for device in 0..2 {
             let key = binding(e, this, device, control);

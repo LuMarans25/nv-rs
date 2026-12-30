@@ -18,6 +18,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::extend::save_flags;
 
 mod pause_backdrop;
 
@@ -1067,7 +1068,11 @@ fn start_menu_create_inner_body(
         let owner = e.global::<u32>(CALLBACK_OWNER);
         let help_class = fn_007cc6d0(e);
         let grayed = (choose == CHOOSE_007D06C0
-            && !e.call(SAVE_MANAGER_CAN_SAVE, &args![owner, 0u32]).bool())
+            // The seam at the CanSaveNow call (`0x007c_bdc7`, JohnnyGuitar's
+            // `DisabledSaves`): a mod blocking normal saves grays the Save option out;
+            // words: the save type.
+            && (!e.call(SAVE_MANAGER_CAN_SAVE, &args![owner, 0u32]).bool()
+                || e.site(0x007C_BDC7, &[save_flags::NORMAL]).is_some()))
             || (choose == CHOOSE_007D0440
                 && ((flag_a != 0 && flag_b != 0) || (flag_a == 0 && !found)))
             || (choose == CHOOSE_007D0680 && !found)

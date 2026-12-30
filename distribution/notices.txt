@@ -19,4 +19,6 @@ vendor/wgpu-hal/LICENSE.APACHE	LICENSE-wgpu-hal.APACHE
 vendor/wgpu-hal/LICENSE.MIT	LICENSE-wgpu-hal.MIT
 vendor/winit/LICENSE	LICENSE-winit
 crates/johnnyguitar/NOTICE	NOTICE-johnnyguitar
+crates/showoff/NOTICE	NOTICE-showoff
+crates/ttw-nvse/NOTICE	NOTICE-ttw-nvse
 crates/engine-platform/data/LICENSE-SDL_GameControllerDB	LICENSE-SDL_GameControllerDB

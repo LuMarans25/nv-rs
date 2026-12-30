@@ -566,7 +566,9 @@ impl List {
 
     fn update_touch_overlay(&self) {
         #[cfg(target_os = "android")]
-        d3d9_wgpu::touch_pad::set_visible(self.touch_available());
+        d3d9_wgpu::touch_pad::set_visible(
+            self.touch_available() && !crate::console_editor::is_open(),
+        );
     }
 
     fn live(&mut self) -> impl Iterator<Item = &mut Pad> {
@@ -710,9 +712,22 @@ pub(crate) enum TouchRoute {
     Pointer,
 }
 
+/// Hide the controls without disconnecting the virtual pad or changing input mode.
+#[cfg(target_os = "android")]
+pub(crate) fn console_visibility_changed() {
+    let mut list = shared().list();
+    if crate::console_editor::is_open() {
+        list.touch.clear();
+    }
+    list.update_touch_overlay();
+}
+
 #[cfg(target_os = "android")]
 pub(crate) fn touch_event(event: &winit::event::Touch, size: (u32, u32)) -> TouchRoute {
     let mut list = shared().list();
+    if crate::console_editor::is_open() {
+        return TouchRoute::Pointer;
+    }
     if list.touch_available() {
         if list.touch.event(event, size) {
             return TouchRoute::Pad;

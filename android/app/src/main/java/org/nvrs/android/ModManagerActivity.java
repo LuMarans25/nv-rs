@@ -158,7 +158,7 @@ public final class ModManagerActivity extends Page {
     private void builtInFeaturesSection() {
         // Documentation, not settings: folded so "File priority" stays the first thing in reach.
         section("Built-in engine features", open -> { });
-        label("Included in the default fixes preset. Other Windows DLL plugins don't load.");
+        label("Some features turn on automatically when Tale of Two Wastelands (TTW) is detected. Other Windows DLL plugins don't load.");
         feature("xNVSE", "FULL",
                 "The New Vegas Script Extender runs without a separate loader or DLL.");
         feature("JIP LN NVSE", "FULL",
@@ -171,8 +171,10 @@ public final class ModManagerActivity extends Page {
                 "No 4GB Patcher needed. Leave FalloutNV.exe unchanged.");
         feature("Strip water fix", "FULL",
                 "Skips rendering hidden water beneath the Strip (No LOD Water).");
-        feature("JohnnyGuitar NVSE", "PARTIAL",
-                "Only editor IDs and JIP LN co-save corrections are included, not the full plugin.");
+        feature("JohnnyGuitar NVSE", "PARTIAL", DllWarnings.JOHNNY_GUITAR);
+        feature("ShowOff NVSE 1.84", "PARTIAL", DllWarnings.SHOWOFF);
+        feature("TTW NVSE (ROOGNVSE)", "PARTIAL", DllWarnings.TTW);
+        feature("Stewie's Tweaks compatibility", "PARTIAL", DllWarnings.STEWIE);
         endSection();
     }
 

@@ -12,6 +12,9 @@ fn every_site() -> Vec<u32> {
         marker_icons::SITE.addr(),
         npc_accuracy::SITE.addr(),
         dialogue_override::SITE.addr(),
+        disabled_saves::SAVE_GAME_SITE.addr(),
+        disabled_saves::MENU_SAVE_SITE.addr(),
+        disabled_saves::QUICK_SAVE_SITE.addr(),
     ];
     all.extend(reputation_icons::ICON_SITES.map(|s| s.addr()));
     all.extend(reputation_icons::MESSAGE_SITES.map(|s| s.addr()));
@@ -28,6 +31,23 @@ fn not_installed_no_seam_answers() {
     }
     // A message to a JohnnyGuitar without its maps does nothing.
     on_message(&mut e, msg::NEW_GAME);
+    on_message(&mut e, msg::PRE_LOAD_GAME);
+}
+
+#[test]
+fn new_game_and_pre_load_clear_every_mods_save_blocks() {
+    let (mut e, _) = engine(true);
+    let site = disabled_saves::SAVE_GAME_SITE.addr();
+    for kind in [msg::NEW_GAME, msg::PRE_LOAD_GAME] {
+        disabled_saves::toggle(&mut e, 1, true, disabled_saves::NORMAL);
+        disabled_saves::toggle(&mut e, 2, true, disabled_saves::QUICK);
+        on_message(&mut e, msg::SAVE_GAME);
+        assert_eq!(e.site(site, &[disabled_saves::NORMAL]), Some(1));
+        assert_eq!(e.site(site, &[disabled_saves::QUICK]), Some(1));
+
+        on_message(&mut e, kind);
+        assert_eq!(e.site(site, &[disabled_saves::ALL]), None);
+    }
 }
 
 /// Installed: each seam is JohnnyGuitar's.

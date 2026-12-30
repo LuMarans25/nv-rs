@@ -25,6 +25,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::BSStringT;
+use engine_core::extend::save_flags;
 
 // ---- Globals -------------------------------------------------------------
 
@@ -596,10 +597,29 @@ pub fn bgssaveloadmanager_save_game(
     let is_autosave = fn_00851a20(e, this, name);
     let is_quicksave = fn_00851a60(e, this, name);
     let is_system_save = fn_00851b00(e, this, name);
-    let quiet =
-        is_autosave || e.get(this, BGSSaveLoadManager::cQueuedForceSave) != 0 || is_system_save;
+    let force_save = e.get(this, BGSSaveLoadManager::cQueuedForceSave) != 0;
+    let quiet = is_autosave || force_save || is_system_save;
 
-    if !fn_00850fe0(e, this, is_autosave) {
+    // The seam at the CanSaveNow check (`0x00850442`, JohnnyGuitar's `DisabledSaves`):
+    // the save's type bits, answered 1 when any mod blocks them, refusing the save as
+    // the check below failing.
+    let mut flags = 0;
+    if is_system_save {
+        flags |= save_flags::SYSTEM;
+    }
+    if is_quicksave {
+        flags |= save_flags::QUICK;
+    }
+    if is_autosave {
+        flags |= save_flags::AUTO;
+    }
+    if force_save {
+        flags |= save_flags::FORCED;
+    }
+    if flags == 0 {
+        flags = save_flags::NORMAL;
+    }
+    if !fn_00850fe0(e, this, is_autosave) || e.site(0x0085_0442, &[flags]).is_some() {
         if !quiet {
             show_notice(e, SETTING_VALUE, MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD, 0);
         }
@@ -817,13 +837,14 @@ pub fn fn_00850760(
 // Translated from 008509a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Quick save: shows the "quick saving" notice and saves as `quicksave`.
 pub fn fn_008509a0(e: &mut Engine, this: Ptr<BGSSaveLoadManager>) {
-    show_notice(
-        e,
-        SETTING_VALUE,
-        MESSAGE_SETTING_QUICKSAVING,
-        ICON_NEUTRAL,
-        0,
-    );
+    // JohnnyGuitar replaces only the announcement. SaveGame still runs its own checks;
+    // the HUD drops the repeated "cannot save" text if both sites refuse the quicksave.
+    let (message, icon) = if e.site(0x0085_09C7, &[save_flags::QUICK]).is_some() {
+        (MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD)
+    } else {
+        (MESSAGE_SETTING_QUICKSAVING, ICON_NEUTRAL)
+    };
+    show_notice(e, SETTING_VALUE, message, icon, 0);
     bgssaveloadmanager_save_game(e, this, Ptr::new(QUICKSAVE_NAME), u32::MAX, false);
 }
 
@@ -3866,6 +3887,55 @@ mod tests {
                 assert!(notices.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn johnnyguitar_save_site_reports_all_applicable_script_bits() {
+        use std::sync::OnceLock;
+
+        for (name, forced, expected) in [
+            ("Mojave 1", false, 1),
+            ("autosave", false, 2),
+            ("systemsave Courier", false, 4),
+            ("Mojave 1", true, 8),
+            ("quicksave", false, 16),
+            ("autosave", true, 2 | 8),
+        ] {
+            let mut e = engine();
+            let rig = rig(&mut e);
+            e.set(
+                rig.manager,
+                BGSSaveLoadManager::cQueuedForceSave,
+                u8::from(forced),
+            );
+            e.on_site_for_test(0x0085_0442, |e, words| {
+                e.ext_free::<OnceLock<u32>>().set(words[0]).unwrap();
+                Some(1)
+            });
+            assert!(!save(&mut e, &rig, name, 3, false));
+            assert_eq!(
+                e.ext_free::<OnceLock<u32>>().get(),
+                Some(&expected),
+                "{name}"
+            );
+            assert!(rig.opens.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn blocked_quicksave_replaces_the_announcement_and_still_checks_save_game() {
+        let mut e = engine();
+        let rig = rig(&mut e);
+        for site in [0x0085_09c7, 0x0085_0442] {
+            e.on_site_for_test(site, |_, words| (words == [16]).then_some(1));
+        }
+        e.call(0x0085_09a0, &args![rig.manager]);
+        // The rig records both calls before HUDMainMenu filters duplicate text.
+        assert_eq!(
+            *rig.notices.borrow(),
+            vec![("cannot save".to_string(), ICON_SAD, 0); 2]
+        );
+        assert!(rig.opens.borrow().is_empty());
     }
 
     #[test]

@@ -70,6 +70,7 @@ use winit_window as window_layer;
 mod input;
 #[cfg(not(target_os = "android"))]
 pub use input::polled_pad_activity;
+pub(crate) use input::touch_key;
 pub use input::{keyboard_mouse_active, touch_pointer_active};
 #[cfg(target_os = "android")]
 pub(crate) use window_layer::take_console_toggle;
@@ -662,6 +663,10 @@ fn is_forwarded(e: &Engine, object: u32) -> bool {
 pub struct Input {
     /// The keys held, by DirectInput key code (the scan code, 0x80 added for extended keys).
     pub keys: [bool; 256],
+    /// Keys held by on-screen key buttons. Touch does not select keyboard/mouse input.
+    touch_keys: [input::TouchKey; 256],
+    /// Completed taps between reads, independent of any subsequent cancelled press.
+    pub(super) touch_taps: [bool; 256],
     /// The mouse's relative motion and wheel (120 a notch) since the last frame.
     pub motion: [i32; 3],
     /// The buttons held, in DirectInput's order (left, right, middle, X1, X2).
@@ -690,6 +695,8 @@ impl Default for Input {
     fn default() -> Self {
         Input {
             keys: [false; 256],
+            touch_keys: [input::TouchKey::Up; 256],
+            touch_taps: [false; 256],
             motion: [0; 3],
             buttons: [false; 8],
             pointer: None,
@@ -766,9 +773,18 @@ fn input() -> &'static std::sync::Mutex<Input> {
     INPUT.get_or_init(|| std::sync::Mutex::new(Input::default()))
 }
 
-/// The keys the real window holds, by DirectInput key code.
+/// The keys the real window holds, by DirectInput key code. On-screen key buttons are
+/// included here, and a quick touch tap stays down until one frame has read it.
 pub fn held_keys() -> [bool; 256] {
-    input().lock().map(|i| i.keys).unwrap_or([false; 256])
+    held_keys_with_touch().0
+}
+
+/// The combined keyboard state and the subset pressed by on-screen key buttons.
+pub fn held_keys_with_touch() -> ([bool; 256], [bool; 256]) {
+    match input().lock() {
+        Ok(mut i) => input::held_keys_from(&mut i),
+        Err(_) => ([false; 256], [false; 256]),
+    }
 }
 
 /// The real window's input for this frame: the keys and buttons held, the motion since the last

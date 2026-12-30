@@ -12,6 +12,7 @@
 
 use super::{input, shot, Input};
 use std::sync::atomic::{AtomicBool, Ordering};
+use winit::event::TouchPhase;
 
 /// `DIK_F11`, `DIK_F12`.
 const DIK_F11: u8 = 0x57;
@@ -197,6 +198,50 @@ pub(super) fn key_into(
     }
     set_key(i, code, down, repeat);
     down && !repeat && !alt && code == DIK_F12
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TouchKey {
+    Up,
+    Unsampled,
+    Held,
+}
+
+/// Feed DirectInput without switching away from the pad. Multiple buttons can hold one key.
+pub(crate) fn touch_key(code: u8, phase: TouchPhase, fingers: u16) {
+    if let Ok(mut i) = input().lock() {
+        touch_key_into(&mut i, code, phase, fingers);
+    }
+}
+
+fn touch_key_into(i: &mut Input, code: u8, phase: TouchPhase, fingers: u16) {
+    let at = usize::from(code);
+    let key = &mut i.touch_keys[at];
+    // Only a normal lift can commit an unseen press. A later cancellation must not
+    // erase a completed tap, even if another button is bound to the same key.
+    if phase == TouchPhase::Ended && *key == TouchKey::Unsampled {
+        i.touch_taps[at] = true;
+    }
+    if fingers == 0 {
+        *key = TouchKey::Up;
+    } else if *key == TouchKey::Up {
+        *key = TouchKey::Unsampled;
+    }
+}
+
+/// Take a single snapshot so the DirectInput keys and their touch sources agree even
+/// when the finger has already lifted by the time the game polls the keyboard.
+pub(super) fn held_keys_from(i: &mut Input) -> ([bool; 256], [bool; 256]) {
+    let mut keys = i.keys;
+    let mut touch = std::mem::replace(&mut i.touch_taps, [false; 256]);
+    for code in 0..256 {
+        if i.touch_keys[code] != TouchKey::Up {
+            touch[code] = true;
+            i.touch_keys[code] = TouchKey::Held;
+        }
+        keys[code] |= touch[code];
+    }
+    (keys, touch)
 }
 
 pub(super) fn set_key(i: &mut Input, code: u8, down: bool, repeat: bool) {
@@ -640,6 +685,8 @@ pub(super) fn add_motion(i: &mut Input, dx: i32, dy: i32, wheel: i32) {
 
 fn release(i: &mut Input) {
     i.keys = [false; 256];
+    i.touch_keys = [TouchKey::Up; 256];
+    i.touch_taps = [false; 256];
     i.buttons = [false; 8];
 }
 
@@ -1158,6 +1205,36 @@ mod tests {
         release(&mut i);
         assert!(i.keys.iter().all(|k| !k) && i.buttons.iter().all(|b| !b));
         assert_eq!(i.motion, [7, 3, -120]);
+    }
+
+    /// On-screen key buttons feed the keyboard without switching input mode; a quick tap
+    /// stays down for one read, then releases.
+    #[test]
+    fn touch_keys_reach_the_keyboard_once_and_keep_the_pad_selected() {
+        let mut i = Input::default();
+        use TouchPhase::{Cancelled, Ended, Started};
+        touch_key_into(&mut i, 0x31, Started, 1);
+        touch_key_into(&mut i, 0x31, Cancelled, 0);
+        assert!(!held_keys_from(&mut i).0[0x31]);
+        touch_key_into(&mut i, 0x31, Started, 1);
+        touch_key_into(&mut i, 0x31, Ended, 0);
+        touch_key_into(&mut i, 0x31, Started, 1);
+        touch_key_into(&mut i, 0x31, Cancelled, 0);
+        assert_eq!(i.touch.keyboard_mouse, None);
+        i.keys[0x1e] = true;
+        let (keys, touch) = held_keys_from(&mut i);
+        assert!(keys[0x31] && touch[0x31]);
+        assert!(keys[0x1e] && !touch[0x1e]);
+        let (keys, touch) = held_keys_from(&mut i);
+        assert!(!keys[0x31] && !touch[0x31]);
+        touch_key_into(&mut i, 0x31, Started, 1);
+        assert!(held_keys_from(&mut i).0[0x31]);
+        assert!(held_keys_from(&mut i).1[0x31]);
+        touch_key_into(&mut i, 0x31, Ended, 0);
+        assert!(!held_keys_from(&mut i).0[0x31]);
+        touch_key_into(&mut i, 0x31, Started, 1);
+        release(&mut i);
+        assert!(!held_keys_from(&mut i).0[0x31]);
     }
 
     /// The cursor's place over the client area as fractions of it: the middle of a 1920 by 1080

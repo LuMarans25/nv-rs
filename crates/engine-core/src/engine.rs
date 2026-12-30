@@ -291,6 +291,9 @@ pub struct Engine {
     /// Main frame's swipe and gyro displacement, in radians.
     #[cfg(target_os = "android")]
     pub android_look: crate::android_look::AndroidLook,
+    /// Keyboard bindings supplied by on-screen buttons alongside the virtual pad.
+    #[cfg(any(target_os = "android", feature = "test-support"))]
+    pub touch_keys: crate::touch_keys::TouchKeys,
     /// With [`Engine::repeatable`]: the clock at the end of main's last frame
     /// ([`Engine::repeatable_frame_end`]).
     repeatable_mark_us: u64,
@@ -601,6 +604,8 @@ impl Engine {
             repeatable: false,
             #[cfg(target_os = "android")]
             android_look: Default::default(),
+            #[cfg(any(target_os = "android", feature = "test-support"))]
+            touch_keys: Default::default(),
             repeatable_mark_us: 0,
             repeatable_frame_ends: 0,
             repeatable_unpadded_us: 0,
@@ -1042,6 +1047,8 @@ impl Engine {
             repeatable: self.repeatable,
             #[cfg(target_os = "android")]
             android_look: Default::default(),
+            #[cfg(any(target_os = "android", feature = "test-support"))]
+            touch_keys: Default::default(),
             repeatable_mark_us: self.repeatable_mark_us,
             repeatable_frame_ends: self.repeatable_frame_ends,
             repeatable_unpadded_us: self.repeatable_unpadded_us,
