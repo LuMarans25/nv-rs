@@ -410,7 +410,7 @@ fn component_value_alt(e: &mut Engine, tile: u32, path: &[u8]) -> u32 {
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), GameUI.cpp:
 // InterfaceManager::GetMenuComponentValue and GetMenuComponentValueAlt.
 /// The value at `path` (`Menu/tile/.../trait`), 0 when it is not there.
-fn menu_component_value(e: &mut Engine, path: &[u8], alt: bool) -> u32 {
+pub fn menu_component_value(e: &mut Engine, path: &[u8], alt: bool) -> u32 {
     let (menu, slash) = menu_by_path(e, path);
     match slash {
         Some(slash) if menu != 0 => {
@@ -440,18 +440,18 @@ fn menu_component_tile(e: &mut Engine, path: &[u8]) -> u32 {
 }
 
 /// A value's number.
-fn value_num(e: &Engine, value: u32) -> f32 {
+pub fn value_num(e: &Engine, value: u32) -> f32 {
     e.mem.f32(value + VALUE_NUM)
 }
 
 /// `Tile::SetFloatValue(value->id, num, true)` on the value's tile.
-fn set_float(e: &mut Engine, value: u32, num: f32) {
+pub fn set_float(e: &mut Engine, value: u32, num: f32) {
     let (tile, id) = (e.mem.u32(value + VALUE_TILE), e.mem.u32(value));
     e.call(SET_FLOAT_VALUE, &args![tile, id, num.to_bits(), 1u32]);
 }
 
 /// `Tile::SetStringValue(value->id, text, true)` on the value's tile.
-fn set_string(e: &mut Engine, value: u32, text: &[u8]) {
+pub fn set_string(e: &mut Engine, value: u32, text: &[u8]) {
     let (tile, id) = (e.mem.u32(value + VALUE_TILE), e.mem.u32(value));
     with_text(e, text, |e, at| {
         e.call(SET_STRING_VALUE, &args![tile, id, at, 1u32]);
