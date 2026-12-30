@@ -128,7 +128,7 @@ public final class SnapshotTest {
         try {
             DllWarnings.Report report = new DllWarnings.Report();
             for (String name : Arrays.asList("MCM.ini", "NeedsMCM.esp", "scripts/Script.txt", "x.dll.bak",
-                    "JIP_NVSE.dll", "ui_organizer.DLL", "nvse_1_4.dll", "nvse_1_4ng.dll", "nvse_steam_loader.dll")) {
+                    "JIP_NVSE.dll", "mCm.DLL", "ui_organizer.DLL", "nvse_1_4.dll", "nvse_1_4ng.dll", "nvse_steam_loader.dll")) {
                 DllWarnings.checkInstall(name);
                 report.file("Data/NVSE/Plugins/" + name);
             }

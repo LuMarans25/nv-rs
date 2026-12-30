@@ -21,6 +21,7 @@ fn unsupported_dll(path: &str) -> Option<&str> {
         | "nvse_1_4ng.dll"
         | "nvse_steam_loader.dll"
         | "jip_nvse.dll"
+        | "mcm.dll"
         | "ui_organizer.dll" => None,
         _ => Some(name),
     }
