@@ -164,6 +164,8 @@ pub struct State {
     /// [`Mods`]: skip, hold, tap (16 bits each), trigger mods, stick skip (8 each).
     mods: AtomicU64,
     last_result: AtomicU32,
+    /// Controller UI sync: a startup probe needs a real answer before the first poll.
+    probe_before_poll: AtomicBool,
     dead_zone_ls: AtomicI32,
     dead_zone_rs: AtomicI32,
 }
@@ -175,6 +177,7 @@ impl Default for State {
             pad: [AtomicU64::new(0), AtomicU64::new(0)],
             mods: AtomicU64::new(Mods::default().word()),
             last_result: AtomicU32::new(NOT_CONNECTED),
+            probe_before_poll: AtomicBool::new(false),
             // `s_deadZoneLS`: the left stick's dead zone for a control's state; `s_deadZoneRS`
             // (`internal/xinput.cpp`, 8689): the right stick's, which the gamepad commands read
             // (`GetRightStickX`, `GetDeadZoneRS`).
@@ -370,6 +373,14 @@ pub fn install(e: &mut Engine, answers_installed: bool) {
     }
 }
 
+/// Enabled by the controller UI sync fix before installing the input hook.
+/// InterfaceManager::Initialize probes slot zero into a temporary buffer before
+/// Tile::LoadTextTable snapshots the controller-dependent XML constants. The
+/// normal cached answer isn't meaningful until Controls::Poll has run once.
+pub fn enable_startup_probe(e: &mut Engine) {
+    slot(e).probe_before_poll.store(true, Relaxed);
+}
+
 // Translated from JIP LN NVSE 57.30 (5a30ac4), internal/xinput.cpp: Hook_XInputGetState.
 /// The game's own read (into `0x011F35A8`): the pad read through the port's forwarding, JIP
 /// "ready" when it answered 0 and the byte at `0x011D8C50` is clear; then JIP keeps the state
@@ -382,6 +393,11 @@ pub fn install(e: &mut Engine, answers_installed: bool) {
 fn hook_xinput_get_state(e: &mut Engine, a: &[u32]) -> Ret {
     let out = a.get(1).copied().unwrap_or(0);
     if out != GAME_PAD_STATE {
+        // Forward only the startup query. Don't consume taps or populate JIP's
+        // game-state cache with a probe made before the controls are ready.
+        if a.first() == Some(&0) && slot(e).probe_before_poll.load(Relaxed) {
+            return e.call_next(XINPUT_SLOT.addr(), a);
+        }
         let bytes = e.mem.bytes(GAME_PAD_STATE, 16);
         e.mem.write(out, &bytes);
         let result = slot(e).last_result.load(Relaxed);
@@ -392,6 +408,7 @@ fn hook_xinput_get_state(e: &mut Engine, a: &[u32]) -> Ret {
     }
     let result = e.call_next(XINPUT_SLOT.addr(), &args![0u32, out]).u32();
     slot(e).last_result.store(result, Relaxed);
+    slot(e).probe_before_poll.store(false, Relaxed);
     let ready = (result | u32::from(e.mem.u8(CONTROLLER_OFF))) == 0;
     slot(e).ready.store(ready, Relaxed);
     if ready {

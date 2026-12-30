@@ -92,7 +92,7 @@ pub const CONTROLLER_UI_SYNC: Fix = Fix {
     name: "controller UI synchronization",
     env: "NV_CONTROLLER_UI_SYNC",
     addresses: &[0x0070_c4a0],
-    summary: "refresh controller prompts and menu actions after the first controller poll",
+    summary: "detect the controller for menu XML at startup and refresh prompts after the first poll",
     install: install_controller_ui_sync,
 };
 
@@ -100,6 +100,7 @@ fn install_controller_ui_sync(e: &mut Engine) {
     use engine::units::fallout_interface::interfacemanager::{
         interface_manager_idle_synced, InterfaceManager,
     };
+    jip::input::enable_startup_probe(e);
     let (at, f) = engine::entry!(
         0x0070_c4a0,
         interface_manager_idle_synced(Ptr<InterfaceManager>)

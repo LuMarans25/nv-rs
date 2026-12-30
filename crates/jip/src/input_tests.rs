@@ -100,6 +100,39 @@ fn no_hook_when_not_installed() {
     assert!(!state(&mut e).ready);
 }
 
+#[test]
+fn startup_probe_uses_the_device_until_the_first_controls_poll() {
+    let mut e = world(true);
+    let probe = |e: &mut Engine| e.call(SLOT, &args![0u32, OTHER_STATE]).u32();
+    let raw = pad_bytes(mask::BUTTON_A, 0, 0, 0, 0, 0, 0);
+    set_forward(0, raw);
+    assert_eq!(probe(&mut e), NOT_CONN, "unchanged with the fix off");
+    enable_startup_probe(&mut e);
+    state(&mut e).mods.button_tap = mask::START;
+    set_forward(NOT_CONN, [0; 16]);
+    assert_eq!(probe(&mut e), NOT_CONN, "no controller is not a success");
+    set_forward(0, raw);
+    assert_eq!(probe(&mut e), 0);
+    assert_eq!(e.mem.bytes(OTHER_STATE, 16), raw);
+    assert_eq!(e.mem.u16(PAD_STATE + 4), 0);
+    assert!(!controller_ready(&mut e));
+    assert_eq!(read_game(&mut e), 0);
+    set_forward(NOT_CONN, [0; 16]);
+    assert_eq!(
+        probe(&mut e),
+        0,
+        "use the last game poll, not a second poll"
+    );
+    assert_eq!(e.mem.u16(OTHER_STATE + 4), mask::BUTTON_A | mask::START);
+    assert_eq!(read_game(&mut e), NOT_CONN);
+    set_forward(0, raw);
+    assert_eq!(
+        probe(&mut e),
+        NOT_CONN,
+        "disconnect does not reopen startup"
+    );
+}
+
 /// The game's read: ready when the forwarding answers 0 and the byte at `0x011D8C50` is clear;
 /// the raw state kept; the buttons held, disabled and tapped (the taps cleared after one read);
 /// the guide clears every button; triggers and sticks.
