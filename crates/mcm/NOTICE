@@ -1,0 +1,24 @@
+Native compatibility with The Mod Configuration Menu 1.5 (Pelinor)
+
+This fork implements the script interface identified as "MCM Extensions" v1.
+The Rust compatibility code is contributed under the repository's GPL-3.0
+terms (see ../../LICENSE). This does not grant rights to the original mod.
+Users supply the original mod files. No MCM DLL, ESP, textures, XML or other
+mod assets are included here. MCM Extender is a different plugin and is not
+covered by this work.
+
+Provenance for review:
+- LuMarans25's MCM.md records command signatures, paths and behavior based
+  on inspection of MCM 1.5, including MCM.dll disassembly. The initial Rust
+  command metadata, INI implementation and tests came through fork PR #12:
+  https://github.com/LuMarans30/nv-rs/pull/12
+- The integration work also consulted behavioral comments in the historical
+  commands.rs and menu.rs before upstream removal c154490d8 (PR #1022):
+  https://github.com/slaterain/nv-rs/pull/1022
+  These informed legacy path traversal, list argument widths and conditional
+  title updates. The removed crate was not restored. The new handlers use
+  this tree's NVSE readers, UI traversal, trait setters and form names.
+- AI tools assisted with research, implementation and tests. This is not a
+  claim of clean-room separation, upstream endorsement or legal clearance.
+  Review provenance and licensing before distribution. Existing notices for
+  the engine and built-in xNVSE implementation continue to apply.
