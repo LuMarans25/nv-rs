@@ -5,6 +5,10 @@
 pub mod ini;
 #[cfg(test)]
 mod ini_tests;
+mod menu;
+#[cfg(test)]
+mod menu_tests;
+mod mod_list;
 
 use engine_core::prelude::*;
 use nvse::{handled, CommandArgs};
@@ -40,8 +44,8 @@ pub static COMMANDS: Handlers = &[
     (SET_MCM_STRING, stub),
     (SET_MCM_FLOAT_MASS, stub),
     (SET_MCM_STRING_MASS, stub),
-    (SET_MCM_MOD_LIST, stub),
-    (GET_MCM_LIST_WIDTH, stub),
+    (SET_MCM_MOD_LIST, mod_list::set),
+    (GET_MCM_LIST_WIDTH, mod_list::width),
 ];
 
 /// The stub every command built so far answers with: result 0.0, handled.
