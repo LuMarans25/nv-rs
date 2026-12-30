@@ -5,6 +5,9 @@
 pub mod ini;
 #[cfg(test)]
 mod ini_tests;
+pub mod paths;
+#[cfg(test)]
+mod paths_tests;
 
 use engine_core::prelude::*;
 use nvse::{handled, CommandArgs};
