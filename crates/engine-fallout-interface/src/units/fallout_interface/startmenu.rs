@@ -18,6 +18,7 @@
 
 #[allow(unused_imports)]
 use crate::prelude::*;
+use engine_core::extend::save_flags;
 
 mod pause_backdrop;
 
@@ -880,10 +881,6 @@ const CHOOSE_HELP: u32 = 0x007d_0770;
 const CHOOSE_007D0550: u32 = 0x007d_0550;
 /// `00850fe0` (on the save manager, `RET 4`): whether saving works.
 const SAVE_MANAGER_CAN_SAVE: u32 = 0x0085_0fe0;
-/// A normal save's bit in JohnnyGuitar's `DisabledSaves` save types (mirrored from
-/// `crates/johnnyguitar`'s `systems/disabled_saves.rs`): what the seam at the CanSaveNow
-/// call (`0x007c_bdc7`) carries.
-const DISABLED_SAVE_NORMAL: u32 = 1;
 /// The menu class `0x423` (`007cc6d0`) looked up before the help option
 /// is greyed.
 const HELP_MENU_CLASS: u32 = 0x423;
@@ -1074,8 +1071,8 @@ fn start_menu_create_inner_body(
             // The seam at the CanSaveNow call (`0x007c_bdc7`, JohnnyGuitar's
             // `DisabledSaves`): a mod blocking normal saves grays the Save option out;
             // words: the save type.
-            && (e.site(0x007C_BDC7, &[DISABLED_SAVE_NORMAL]).is_some()
-                || !e.call(SAVE_MANAGER_CAN_SAVE, &args![owner, 0u32]).bool()))
+            && (!e.call(SAVE_MANAGER_CAN_SAVE, &args![owner, 0u32]).bool()
+                || e.site(0x007C_BDC7, &[save_flags::NORMAL]).is_some()))
             || (choose == CHOOSE_007D0440
                 && ((flag_a != 0 && flag_b != 0) || (flag_a == 0 && !found)))
             || (choose == CHOOSE_007D0680 && !found)

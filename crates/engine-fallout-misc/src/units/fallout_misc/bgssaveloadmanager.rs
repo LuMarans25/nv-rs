@@ -25,6 +25,7 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 use crate::types::BSStringT;
+use engine_core::extend::save_flags;
 
 // ---- Globals -------------------------------------------------------------
 
@@ -109,15 +110,6 @@ const ICON_SAD: u32 = 0x0102_08a0;
 const ICON_NEUTRAL: u32 = 0x0102_08e0;
 /// `2.0f`: how long an on-screen notice stays.
 const NOTICE_SECONDS: u32 = 0x0101_62c0;
-
-/// The save types JohnnyGuitar's `DisabledSaves` can block (its bits, mirrored from
-/// `crates/johnnyguitar`'s `systems/disabled_saves.rs`): the words the seams at
-/// `0x00850442` and `0x008509c7` carry.
-const DISABLED_SAVE_NORMAL: u32 = 1;
-const DISABLED_SAVE_AUTO: u32 = 2;
-const DISABLED_SAVE_QUICK: u32 = 4;
-const DISABLED_SAVE_SYSTEM: u32 = 8;
-const DISABLED_SAVE_FORCED: u32 = 16;
 
 /// `".bak"`.
 const BACKUP_EXTENSION: u32 = 0x0107_facc;
@@ -611,20 +603,23 @@ pub fn bgssaveloadmanager_save_game(
     // The seam at the CanSaveNow check (`0x00850442`, JohnnyGuitar's `DisabledSaves`):
     // the save's type bits, answered 1 when any mod blocks them, refusing the save as
     // the check below failing.
-    let save_type = if is_system_save {
-        DISABLED_SAVE_SYSTEM
-    } else if is_quicksave {
-        DISABLED_SAVE_QUICK
-    } else if is_autosave {
-        DISABLED_SAVE_AUTO
-    } else if force_save {
-        DISABLED_SAVE_FORCED
-    } else {
-        DISABLED_SAVE_NORMAL
-    };
-    let blocked = e.site(0x0085_0442, &[save_type]).is_some();
-
-    if blocked || !fn_00850fe0(e, this, is_autosave) {
+    let mut flags = 0;
+    if is_system_save {
+        flags |= save_flags::SYSTEM;
+    }
+    if is_quicksave {
+        flags |= save_flags::QUICK;
+    }
+    if is_autosave {
+        flags |= save_flags::AUTO;
+    }
+    if force_save {
+        flags |= save_flags::FORCED;
+    }
+    if flags == 0 {
+        flags = save_flags::NORMAL;
+    }
+    if !fn_00850fe0(e, this, is_autosave) || e.site(0x0085_0442, &[flags]).is_some() {
         if !quiet {
             show_notice(e, SETTING_VALUE, MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD, 0);
         }
@@ -842,20 +837,14 @@ pub fn fn_00850760(
 // Translated from 008509a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Quick save: shows the "quick saving" notice and saves as `quicksave`.
 pub fn fn_008509a0(e: &mut Engine, this: Ptr<BGSSaveLoadManager>) {
-    show_notice(
-        e,
-        SETTING_VALUE,
-        MESSAGE_SETTING_QUICKSAVING,
-        ICON_NEUTRAL,
-        0,
-    );
-    // The seam at the `SaveGame` call (`0x008509c7`, JohnnyGuitar's `DisabledSaves`):
-    // a mod blocking quick saves (`DISABLED_SAVE_QUICK`) answers the "cannot save"
-    // notice instead of saving.
-    if e.site(0x0085_09C7, &[DISABLED_SAVE_QUICK]).is_some() {
-        show_notice(e, SETTING_VALUE, MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD, 0);
-        return;
-    }
+    // JohnnyGuitar replaces only the announcement. SaveGame still runs its own checks;
+    // the HUD drops the repeated "cannot save" text if both sites refuse the quicksave.
+    let (message, icon) = if e.site(0x0085_09C7, &[save_flags::QUICK]).is_some() {
+        (MESSAGE_SETTING_CANNOT_SAVE, ICON_SAD)
+    } else {
+        (MESSAGE_SETTING_QUICKSAVING, ICON_NEUTRAL)
+    };
+    show_notice(e, SETTING_VALUE, message, icon, 0);
     bgssaveloadmanager_save_game(e, this, Ptr::new(QUICKSAVE_NAME), u32::MAX, false);
 }
 
@@ -3898,6 +3887,55 @@ mod tests {
                 assert!(notices.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn johnnyguitar_save_site_reports_all_applicable_script_bits() {
+        use std::sync::OnceLock;
+
+        for (name, forced, expected) in [
+            ("Mojave 1", false, 1),
+            ("autosave", false, 2),
+            ("systemsave Courier", false, 4),
+            ("Mojave 1", true, 8),
+            ("quicksave", false, 16),
+            ("autosave", true, 2 | 8),
+        ] {
+            let mut e = engine();
+            let rig = rig(&mut e);
+            e.set(
+                rig.manager,
+                BGSSaveLoadManager::cQueuedForceSave,
+                u8::from(forced),
+            );
+            e.on_site_for_test(0x0085_0442, |e, words| {
+                e.ext_free::<OnceLock<u32>>().set(words[0]).unwrap();
+                Some(1)
+            });
+            assert!(!save(&mut e, &rig, name, 3, false));
+            assert_eq!(
+                e.ext_free::<OnceLock<u32>>().get(),
+                Some(&expected),
+                "{name}"
+            );
+            assert!(rig.opens.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn blocked_quicksave_replaces_the_announcement_and_still_checks_save_game() {
+        let mut e = engine();
+        let rig = rig(&mut e);
+        for site in [0x0085_09c7, 0x0085_0442] {
+            e.on_site_for_test(site, |_, words| (words == [16]).then_some(1));
+        }
+        e.call(0x0085_09a0, &args![rig.manager]);
+        // The rig records both calls before HUDMainMenu filters duplicate text.
+        assert_eq!(
+            *rig.notices.borrow(),
+            vec![("cannot save".to_string(), ICON_SAD, 0); 2]
+        );
+        assert!(rig.opens.borrow().is_empty());
     }
 
     #[test]

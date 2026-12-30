@@ -9,14 +9,7 @@ use engine_core::prelude::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// `DisabledSaves::SaveTypeBits` (the save types a mod blocks) and
-/// `DisabledSaves::SaveTypeFlags::ALL` (all five, the command's default).
-pub const NORMAL: u32 = 1;
-pub const AUTO: u32 = 1 << 1;
-pub const SYSTEM: u32 = 1 << 2;
-pub const FORCED: u32 = 1 << 3;
-pub const QUICK: u32 = 1 << 4;
-pub const ALL: u32 = NORMAL | AUTO | SYSTEM | FORCED | QUICK;
+pub use engine_core::extend::save_flags::{ALL, AUTO, FORCED, NORMAL, QUICK, SYSTEM};
 
 /// The calling script's mod index: a script's `+0xC`, its top byte (`0xFF` for a script of the
 /// console or run from text, as `nvse::errors::mod_name` reads it). JohnnyGuitar keys its save
@@ -41,8 +34,8 @@ fn blockers(e: &Engine) -> std::sync::MutexGuard<'_, HashMap<u8, u32>> {
 ///   own flags); a blocked type refuses the save.
 /// - [`MENU_SAVE_SITE`]: the CanSaveNow call the main menu's Save option asks in `StartMenu::_Create`
 ///   007cbaf0 (`NORMAL`); a blocked type grays the option out.
-/// - [`QUICK_SAVE_SITE`]: the `SaveGame` call in the quick save 008509a0 (`QUICK`); a blocked type
-///   answers the "cannot save" message instead of saving.
+/// - [`QUICK_SAVE_SITE`]: the announcement in the quick save 008509a0 (`QUICK`); a block replaces
+///   the message with "cannot save". The save itself is still checked at [`SAVE_GAME_SITE`].
 pub const SAVE_GAME_SITE: SiteSlot = SiteSlot::new(Owner::JohnnyGuitar, 0x0085_0442);
 pub const MENU_SAVE_SITE: SiteSlot = SiteSlot::new(Owner::JohnnyGuitar, 0x007C_BDC7);
 pub const QUICK_SAVE_SITE: SiteSlot = SiteSlot::new(Owner::JohnnyGuitar, 0x0085_09C7);
@@ -56,10 +49,17 @@ pub fn install(e: &mut Engine) {
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DisabledSaves.cpp: the hooks.
-/// The seam (word: the save type's bits): answered 1 when any mod blocks one of them (the save is
-/// refused), none when no mod does (the exe's own check runs).
+/// Answer 1 when any mod blocks one of the supplied save types, otherwise none.
 fn save_site(e: &mut Engine, w: &[u32]) -> Option<u32> {
     blocked(e, w[0]).then_some(1)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DisabledSaves.cpp: Reset.
+/// Forget all mods' save blocks on a new game or before a load, if installed.
+pub fn reset(e: &mut Engine) {
+    if let Some(state) = e.ext_get::<DisabledSaves>() {
+        state.0.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/internal/JG/DisabledSaves.cpp: Toggle.

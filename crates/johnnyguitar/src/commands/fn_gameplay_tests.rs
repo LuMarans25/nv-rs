@@ -96,6 +96,26 @@ fn a_mod_toggles_its_save_block() {
     assert!(!disabled_saves::blocked(&e, ALL));
 }
 
+#[test]
+fn selective_save_blocks_reach_only_matching_sites() {
+    let (mut e, _) = engine(true);
+    e.mem.set_u32(SCRIPT + 0xc, 0x0200_0000);
+    for mask in [1, 2, 4, 8, 16] {
+        call(&mut e, TOGGLE_DISABLE_SAVES, &[int(1), int(mask)]);
+        for flags in [1, 2, 4, 8, 16, 2 | 8] {
+            assert_eq!(
+                e.site(0x0085_0442, &[flags]),
+                (flags & mask as u32 != 0).then_some(1)
+            );
+        }
+        assert_eq!(e.site(0x007c_bdc7, &[NORMAL]), (mask == 1).then_some(1));
+        assert_eq!(
+            e.site(0x0085_09c7, &[disabled_saves::QUICK]),
+            (mask == 16).then_some(1)
+        );
+    }
+}
+
 /// No arguments: blocking on, with all five types (JohnnyGuitar's defaults).
 #[test]
 fn without_arguments_the_mod_blocks_all_types() {

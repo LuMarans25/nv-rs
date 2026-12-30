@@ -42,7 +42,7 @@ const fn event(addr: u32) -> Entry {
 
 /// A seam of the per-mod save blocking (`JG/internal/JG/DisabledSaves.cpp`, step "jg-saves"): the
 /// save types a mod blocks, read while the game saves; each translation passes the save's type
-/// bits ([`crate::systems::disabled_saves`], `crates/johnnyguitar`) and the handler answers whether
+/// bits ([`crate::extend::save_flags`]) and the handler answers whether
 /// any mod blocks them.
 const fn saves(addr: u32) -> Entry {
     Entry {
@@ -137,7 +137,7 @@ pub(in super::super) const SITES: &[Entry] = &[
     // `DisabledSaves`'s detour over the CanSaveNow call (00850fe0) in `BGSSaveLoadManager::SaveGame`
     // 008503b0: a mod blocking the save's type refuses it.
     saves(0x0085_0442),
-    // `DisabledSaves`'s detour over the `SaveGame` call in `BGSSaveLoadManager`'s quick save
+    // `DisabledSaves`'s detour over the announcement in `BGSSaveLoadManager`'s quick save
     // 008509a0: a mod blocking quick saves answers the "cannot save" message instead.
     saves(0x0085_09C7),
     // `WriteRelCall(0x870244, HandleRenderGameEvent)` and `(0x8702A9, HandleRenderMenuEvent)`:
