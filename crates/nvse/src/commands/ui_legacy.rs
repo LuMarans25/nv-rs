@@ -37,6 +37,31 @@ fn child(e: &mut Engine, tile: u32, spec: &[u8]) -> Option<u32> {
     (found != 0).then_some(found)
 }
 
+/// Snapshot names, not guest pointers, for plugins that apply a change to a sparse list.
+pub fn child_names(e: &mut Engine, path: &[u8]) -> Vec<Vec<u8>> {
+    let mut names = Vec::new();
+    if path.len() >= 16 * 1024 || path.contains(&0) {
+        return names;
+    }
+    let mut parts = path
+        .split(|b| matches!(b, b'/' | b'\\'))
+        .filter(|part| !part.is_empty());
+    let Some(mut tile) = parts.next().and_then(|name| root(e, name)) else {
+        return names;
+    };
+    for spec in parts {
+        let Some(next) = child(e, tile, spec) else {
+            return names;
+        };
+        tile = next;
+    }
+    find_old_child(e, tile, |e, candidate| {
+        names.push(tile_name(e, candidate));
+        false
+    });
+    names
+}
+
 /// Resolve an existing trait, never a tile. The result is a guest value address;
 /// resolve again after a menu closes or a setter propagates a change.
 pub fn value(e: &mut Engine, path: &[u8]) -> Option<u32> {

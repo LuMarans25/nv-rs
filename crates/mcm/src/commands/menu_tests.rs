@@ -39,6 +39,9 @@ fn panel() -> Engine {
     });
     e.register(0x00a0_12d0, |e, w| {
         assert_eq!(w[3], 1);
+        let count = e.mem.u32(ARRAY + 0x100);
+        e.mem.set_u32(ARRAY + 0x104 + 4 * count, w[0]);
+        e.mem.set_u32(ARRAY + 0x100, count + 1);
         e.mem.set_u32(addr(w[0], w[1]) + 8, w[2]);
         Ret::default()
     });
@@ -79,6 +82,61 @@ fn tile(e: &mut Engine, parent: u32, name: &str) -> u32 {
 }
 
 const MCM: u32 = ROOT + 0x200;
+
+#[test]
+fn float_roundtrip_root_separator_and_optional_reset() {
+    let mut e = panel();
+    let mut args = vec![int(0), int(0), s(b"/width"), num(12.75)];
+    call(&mut e, SET_MCM_FLOAT, &args);
+    args.pop();
+    assert_eq!(call(&mut e, GET_MCM_FLOAT, &args), (1, 12.75));
+    call(&mut e, SET_MCM_FLOAT, &args);
+    assert_eq!(call(&mut e, GET_MCM_FLOAT, &args), (1, 0.));
+    args[2] = s(b"missing");
+    assert_eq!(call(&mut e, GET_MCM_FLOAT, &args), (1, 0.));
+}
+
+#[test]
+fn float_mass_descends_across_submenus_and_skips_reversed_ranges() {
+    let mut e = panel();
+    let list = tile(&mut e, MCM, "MCM_ModList");
+    let a = tile(&mut e, list, "Mod23");
+    let b = tile(&mut e, list, "SubMenu1");
+    for (lo, hi) in [(24, 23), (23, 24), (i32::MIN, i32::MAX)] {
+        call(
+            &mut e,
+            SET_MCM_FLOAT_MASS,
+            &[int(5), int(lo), int(hi), s(b"width"), num(9.)],
+        );
+    }
+    let writes: Vec<_> = (0..e.mem.u32(ARRAY + 0x100))
+        .map(|i| e.mem.u32(ARRAY + 0x104 + 4 * i))
+        .collect();
+    assert_eq!(writes, [b, a, b, a, list]);
+    assert_eq!(e.mem.f32(addr(a, id(b"width")) + 8), 9.);
+}
+
+#[test]
+fn format_arguments_follow_the_setting_for_single_and_mass_writes() {
+    let mut e = panel();
+    let list = tile(&mut e, MCM, "MCM_List");
+    let a = tile(&mut e, list, "Item1");
+    let b = tile(&mut e, list, "Item2");
+    call(
+        &mut e,
+        SET_MCM_STRING,
+        &[int(3), int(1), s(b"string"), s(b"Item %g"), num(7.)],
+    );
+    assert_eq!(guest_text(&e, a + 0x100), b"Item 7");
+    call(
+        &mut e,
+        SET_MCM_STRING_MASS,
+        &[int(3), int(1), int(2), s(b"string"), s(b"%.0f%%"), num(65.)],
+    );
+    for item in [a, b] {
+        assert_eq!(guest_text(&e, item + 0x100), b"65%");
+    }
+}
 
 #[test]
 fn width_uses_the_selected_list_and_live_text_tile() {

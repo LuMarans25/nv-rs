@@ -1,6 +1,4 @@
-//! MCM's commands built so far. Every command is an execute only (the DLL registers no parse and
-//! no eval); the handlers built so far are stubs that answer 0.0 and success, replaced one by one
-//! as each command is implemented (MCM.md steps 3–6).
+//! MCM 1.5 execute handlers. None of these commands is a condition.
 
 pub mod ini;
 #[cfg(test)]
@@ -13,8 +11,9 @@ pub mod paths;
 #[cfg(test)]
 mod paths_tests;
 
+mod settings;
+
 use engine_core::prelude::*;
-use nvse::{handled, CommandArgs};
 
 /// `GetModINISetting` (`GetModINI`), `0x21C0`.
 pub const GET_MOD_INI_SETTING: u32 = 0x21C0;
@@ -42,20 +41,14 @@ pub type Handlers = &'static [(u32, AbiFn)];
 pub static COMMANDS: Handlers = &[
     (GET_MOD_INI_SETTING, ini::get_mod_ini_setting),
     (SET_MOD_INI_SETTING, ini::set_mod_ini_setting),
-    (GET_MCM_FLOAT, stub),
-    (SET_MCM_FLOAT, stub),
-    (SET_MCM_STRING, stub),
-    (SET_MCM_FLOAT_MASS, stub),
-    (SET_MCM_STRING_MASS, stub),
+    (GET_MCM_FLOAT, settings::get),
+    (SET_MCM_FLOAT, settings::set::<false, false>),
+    (SET_MCM_STRING, settings::set::<false, true>),
+    (SET_MCM_FLOAT_MASS, settings::set::<true, false>),
+    (SET_MCM_STRING_MASS, settings::set::<true, true>),
     (SET_MCM_MOD_LIST, mod_list::set),
     (GET_MCM_LIST_WIDTH, mod_list::width),
 ];
-
-/// The stub every command built so far answers with: result 0.0, handled.
-fn stub(e: &mut Engine, w: &[u32]) -> Ret {
-    CommandArgs::new(w).set_result(e, 0.0);
-    handled(true)
-}
 
 /// Every built command's handler at its execute address (the records already name it).
 pub fn install(e: &mut Engine) {
