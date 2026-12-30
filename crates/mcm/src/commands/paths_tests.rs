@@ -16,7 +16,7 @@ fn the_plain_bases_end_with_a_slash() {
         (9, 1, b"info", b"StartMenu/MCM/MCM_Info/info"),
     ];
     for (child, grandchild, setting, want) in cases {
-        assert_eq!(&menu_path(child, grandchild, setting)[..], &want[..]);
+        assert_eq!(menu_path(child, grandchild, setting), want);
     }
 }
 
@@ -39,7 +39,7 @@ fn other_children_take_the_menu_base() {
     for child in [0, 6, 8, 99, -1] {
         assert_eq!(
             menu_path(child, 0, b"x"),
-            format!("StartMenu/MCM/x").as_bytes(),
+            b"StartMenu/MCM/x",
             "child {child}"
         );
     }
@@ -75,7 +75,7 @@ fn the_nominal_branches() {
         (1, -2, b"x", b"StartMenu/MCM/MCM_Options/Option-2/x"),
     ];
     for (child, grandchild, setting, want) in cases {
-        assert_eq!(&menu_path(child, grandchild, setting)[..], &want[..]);
+        assert_eq!(menu_path(child, grandchild, setting), want);
     }
 }
 

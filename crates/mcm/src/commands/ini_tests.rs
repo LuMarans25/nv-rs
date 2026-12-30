@@ -273,7 +273,7 @@ fn atof_takes_the_leading_number() {
         ("[A]\r\nB=abc", 0.0),
         ("[A]\r\nB= 2.5x", 2.5),
         ("[A]\r\nB=-1e2", -100.0),
-        ("[A]\r\nB=3.14abc", 3.14),
+        ("[A]\r\nB=3.25abc", 3.25),
     ] {
         assert!(mf::write(&mut e, b"Data\\Config\\MCM.ini", raw.as_bytes()));
         let (_, value) = test_support::call(
