@@ -39,6 +39,8 @@ mod gt;
 mod gw;
 mod gx;
 mod jg;
+mod jg_gameplay;
+mod jg_land;
 mod showoff;
 
 /// Every file's seams: step 3.9a's, then the groups', then the commands'.
@@ -61,6 +63,8 @@ pub(super) const SITES: &[&[Entry]] = &[
     gx::SITES,
     cmds::SITES,
     jg::SITES,
+    jg_gameplay::SITES,
+    jg_land::SITES,
     showoff::SITES,
 ];
 
@@ -84,6 +88,8 @@ pub(super) const WRAPS: &[&[Entry]] = &[
     gx::WRAPS,
     cmds::WRAPS,
     jg::WRAPS,
+    jg_gameplay::WRAPS,
+    jg_land::WRAPS,
     showoff::WRAPS,
 ];
 

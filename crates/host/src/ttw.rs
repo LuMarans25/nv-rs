@@ -15,6 +15,45 @@ pub(crate) fn detected(data: &Path) -> bool {
     false
 }
 
+/// The Android profile can enable all four plugins together. Verify that growing the
+/// table and filling earlier gaps leaves JAM, MCM and TTW commands callable by name.
+#[test]
+fn johnnyguitar_coexists_with_mcm_showoff_and_ttw() {
+    use engine::prelude::{Engine, Ret};
+    use nvse::table;
+
+    let mut e = Engine::new();
+    e.map(0x0118_e000, 0x9000);
+    e.map(0x011d_8000, 0x7000);
+    for address in [0x0047_4cb0, 0x0048_3a00, 0x005e_23f0] {
+        e.register(address, |_, _| Ret::default());
+    }
+    table::install(&mut e);
+    johnnyguitar::set_answers_installed(&mut e, true);
+    johnnyguitar::install(&mut e);
+    mcm::set_on(&mut e, true);
+    mcm::install(&mut e);
+    showoff::set_answers_installed(&mut e, true);
+    showoff::install(&mut e);
+    ttw_nvse::set_answers_installed(&mut e, true);
+    ttw_nvse::install(&mut e);
+
+    for opcode in (johnnyguitar::table::FIRST_OPCODE..=johnnyguitar::table::LAST_OPCODE)
+        .chain(mcm::table::FIRST_OPCODE..=mcm::table::LAST_OPCODE)
+        .chain([0x3806, 0x3808, 0x3ce0])
+    {
+        let record = table::Record::read(&e, table::record_of(&e, opcode));
+        let name = table::guest_text(&e, record.long_name);
+        assert_eq!(
+            table::opcode_by_name(&e, &name),
+            Some(opcode),
+            "{opcode:04x}"
+        );
+        assert_ne!(record.execute, 0, "{opcode:04x}");
+        assert!(e.is_registered(record.execute), "{opcode:04x}");
+    }
+}
+
 #[test]
 fn vault_exit_opcode_calls_the_full_editor() {
     use engine::prelude::{Engine, Ret};

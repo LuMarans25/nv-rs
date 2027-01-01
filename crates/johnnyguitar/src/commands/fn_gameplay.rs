@@ -1,44 +1,94 @@
-//! `JG/functions/fn_gameplay.cpp` (JohnnyGuitar NVSE 5.28), the gameplay setters built so far: an
-//! extra accuracy multiplier for an actor, an actor base, a combat style or a faction
-//! (`SetExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]) and the per-mod save
-//! blocking (`ToggleDisableSaves`, [`crate::systems::disabled_saves`]), the crime-or-enemy
-//! test of a reference (`IsCrimeOrEnemy`), the stealing alarm of a container (`SendStealingAlarm`),
-//! the Pip-Boy toggle (`TogglePipBoy`) and the two highlight forwarders of the game's
-//! `HighlightBodyPart`/`DeactivateAllHighlights` script functions (`HighlightBodyPartAlt`,
-//! `DeactivateAllHighlightsAlt`).
+//! `JG/functions/fn_gameplay.cpp` (JohnnyGuitar NVSE 5.28), the gameplay commands built so far: an
+//! extra accuracy multiplier for an actor, an actor base, a combat style or a faction, set, read
+//! and removed (`SetExtraAccuracyPenaltyMult`, `GetExtraAccuracyPenaltyMult`,
+//! `RemoveExtraAccuracyPenaltyMult`, [`crate::systems::npc_accuracy`]); the Pip-Boy opened or
+//! closed (`TogglePipBoy`); the camera shake (`SetCameraShake`); a reference's 3D pushed
+//! (`SetVelEx`); the game's own body part highlights (`HighlightBodyPartAlt`,
+//! `DeactivateAllHighlightsAlt`); the player's compass (`IsCompassHostile`); a theft alarm
+//! (`SendStealingAlarm`); the save blockers (`ToggleDisableSaves`,
+//! [`crate::systems::disabled_saves`]); and the player's always-run switch (`SetAlwaysRun`). The
+//! other gameplay commands are built by topic in its submodules.
+
+pub mod actors;
+pub mod compass;
+pub mod effects;
+pub mod navmesh;
+pub mod sounds;
+pub mod weapons;
+
+pub mod casino;
+pub mod holotape;
+pub mod menus_hud;
+pub mod world;
 
 use super::{console_echo, Handlers};
-use crate::systems::{disabled_saves, npc_accuracy};
+use crate::systems::{disabled_saves, form_id, npc_accuracy};
 use engine_core::prelude::*;
 use nvse::commands::Read;
 use nvse::{handled, CommandArgs};
 
 #[rustfmt::skip]
 pub static COMMANDS: Handlers = &[
-    (SET_EXTRA_ACCURACY_PENALTY_MULT, set_extra_accuracy_penalty_mult, None),
-    (TOGGLE_DISABLE_SAVES, toggle_disable_saves, None),
-    (IS_CRIME_OR_ENEMY, is_crime_or_enemy, None),
-    (SEND_STEALING_ALARM, send_stealing_alarm, None),
     (TOGGLE_PIP_BOY, toggle_pip_boy, None),
+    (SET_CAMERA_SHAKE, set_camera_shake, None),
+    (SET_VEL_EX, set_vel_ex, None),
     (HIGHLIGHT_BODY_PART_ALT, highlight_body_part_alt, None),
     (DEACTIVATE_ALL_HIGHLIGHTS_ALT, deactivate_all_highlights_alt, None),
+    (IS_COMPASS_HOSTILE, is_compass_hostile, None),
+    (SEND_STEALING_ALARM, send_stealing_alarm, None),
+    (TOGGLE_DISABLE_SAVES, toggle_disable_saves, None),
+    (IS_CRIME_OR_ENEMY, is_crime_or_enemy, None),
+    (SET_ALWAYS_RUN, set_always_run, None),
+    (SET_EXTRA_ACCURACY_PENALTY_MULT, set_extra_accuracy_penalty_mult, None),
+    (REMOVE_EXTRA_ACCURACY_PENALTY_MULT, remove_extra_accuracy_penalty_mult, None),
+    (GET_EXTRA_ACCURACY_PENALTY_MULT, get_extra_accuracy_penalty_mult, None),
 ];
 
 // The opcodes (each pinned to its slot's name by a test).
-pub(crate) const SET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x320f;
-pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
-pub(crate) const IS_CRIME_OR_ENEMY: u32 = 0x31a5;
-pub(crate) const SEND_STEALING_ALARM: u32 = 0x3199;
 pub(crate) const TOGGLE_PIP_BOY: u32 = 0x3109;
+pub(crate) const SET_CAMERA_SHAKE: u32 = 0x3110;
+pub(crate) const SET_VEL_EX: u32 = 0x3116;
 pub(crate) const HIGHLIGHT_BODY_PART_ALT: u32 = 0x317a;
 pub(crate) const DEACTIVATE_ALL_HIGHLIGHTS_ALT: u32 = 0x317b;
+pub(crate) const IS_COMPASS_HOSTILE: u32 = 0x3187;
+pub(crate) const SEND_STEALING_ALARM: u32 = 0x3199;
+pub(crate) const TOGGLE_DISABLE_SAVES: u32 = 0x319e;
+pub(crate) const IS_CRIME_OR_ENEMY: u32 = 0x31a5;
+pub(crate) const SET_ALWAYS_RUN: u32 = 0x320b;
+pub(crate) const SET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x320f;
+pub(crate) const REMOVE_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x3210;
+pub(crate) const GET_EXTRA_ACCURACY_PENALTY_MULT: u32 = 0x3212;
 
-/// The form types (`TESForm +4`) the command sorts a form by: `TESNPC`, `TESCreature`,
+/// The player (`PlayerCharacter::GetSingleton`, `*011DEA3C`) and the interface manager
+/// (`InterfaceManager::GetSingleton`, `*011D8A80`).
+pub(crate) const PLAYER: u32 = 0x011d_ea3c;
+pub(crate) const INTERFACE_MANAGER: u32 = 0x011d_8a80;
+
+/// `TESForm::IsActor` (vtable +0x100) and `TESObjectREFR::Get3D` (vtable +0x1D0).
+pub(crate) const IS_ACTOR: u32 = 0x100;
+pub(crate) const GET_3D: u32 = 0x1d0;
+
+/// Whether the reference's `IsActor` answers true.
+pub(crate) fn is_actor(e: &mut Engine, refr: u32) -> bool {
+    e.vcall(refr, IS_ACTOR, &args![]).bool()
+}
+
+/// The form types (`TESForm +4`) the accuracy commands sort a form by: `TESNPC`, `TESCreature`,
 /// `TESCombatStyle`, `TESFaction`.
 const TES_NPC: u8 = 0x2a;
 const TES_CREATURE: u8 = 0x2b;
 const TES_COMBAT_STYLE: u8 = 0x4a;
 const TES_FACTION: u8 = 0x08;
+
+/// The accuracy table a form of type `kind` keys into, none for any other type.
+fn accuracy_table(kind: u8) -> Option<usize> {
+    match kind {
+        TES_NPC | TES_CREATURE => Some(npc_accuracy::ACTOR_BASE),
+        TES_COMBAT_STYLE => Some(npc_accuracy::COMBAT_STYLE),
+        TES_FACTION => Some(npc_accuracy::FACTION),
+        _ => None,
+    }
+}
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
 // Cmd_SetExtraAccuracyPenaltyMult_Execute.
@@ -56,85 +106,301 @@ fn set_extra_accuracy_penalty_mult(e: &mut Engine, w: &[u32]) -> Ret {
         if multiplier.abs() < f32::EPSILON {
             multiplier = f32::EPSILON;
         }
-        let table = match e.mem.u8(form + 4) {
-            TES_NPC | TES_CREATURE => Some(npc_accuracy::ACTOR_BASE),
-            TES_COMBAT_STYLE => Some(npc_accuracy::COMBAT_STYLE),
-            TES_FACTION => Some(npc_accuracy::FACTION),
-            _ => None,
-        };
-        if let Some(table) = table {
-            let id = crate::systems::form_id(e, form);
+        if let Some(table) = accuracy_table(e.mem.u8(form + 4)) {
+            let id = form_id(e, form);
             npc_accuracy::set(e, table, id, multiplier);
         }
     } else if a.this_obj != 0 {
-        let id = crate::systems::form_id(e, a.this_obj);
+        let id = form_id(e, a.this_obj);
         npc_accuracy::set(e, npc_accuracy::ACTOR_REF, id, multiplier);
     }
     handled(true)
 }
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
-// Cmd_ToggleDisableSaves_Execute.
-/// The calling script's mod blocks the save types (all five by default) when the flag is above
-/// 0, and stops blocking at 0 or below; the result 1. The console's and text-run scripts (mod
-/// index `0xFF`) block nothing, the result 0. JohnnyGuitar keys the block by the script's
-/// compile index, which here is its mod index ([`disabled_saves::SCRIPT_MOD_INDEX`]).
-fn toggle_disable_saves(e: &mut Engine, w: &[u32]) -> Ret {
+// Cmd_RemoveExtraAccuracyPenaltyMult_Execute.
+/// With a form read: an NPC's or creature's, a combat style's or a faction's multiplier removed;
+/// any other form, a reference included, removes nothing. Without one (or a failed read): the
+/// calling reference's. The result 0.
+fn remove_extra_accuracy_penalty_mult(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
     let read = Read::of(e, &a);
-    let disable = read.int(0, 1) as i32 > 0;
-    let flags = read.int(1, disabled_saves::ALL);
-    if !read.ok || a.script == 0 {
-        return handled(true);
+    let form = read.form(0);
+    if read.ok && form != 0 {
+        if let Some(table) = accuracy_table(e.mem.u8(form + 4)) {
+            let id = form_id(e, form);
+            npc_accuracy::remove(e, table, id);
+        }
+    } else if a.this_obj != 0 {
+        let id = form_id(e, a.this_obj);
+        npc_accuracy::remove(e, npc_accuracy::ACTOR_REF, id);
     }
-    let index = e.mem.u32(a.script + disabled_saves::SCRIPT_MOD_INDEX) >> 24;
-    if index < 0xff {
-        disabled_saves::toggle(e, index as u8, disable, flags);
+    handled(true)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_GetExtraAccuracyPenaltyMult_Execute.
+/// With a form read: an NPC's or creature's, a combat style's or a faction's multiplier; without
+/// one (or a failed read): the calling reference's. 1 for a form or reference that has none, and
+/// for any other form (a reference given as the form included).
+fn get_extra_accuracy_penalty_mult(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 1.0);
+    let read = Read::of(e, &a);
+    let form = read.form(0);
+    let found = if read.ok && form != 0 {
+        accuracy_table(e.mem.u8(form + 4))
+            .and_then(|table| npc_accuracy::get(e, table, form_id(e, form)))
+    } else if a.this_obj != 0 {
+        npc_accuracy::get(e, npc_accuracy::ACTOR_REF, form_id(e, a.this_obj))
+    } else {
+        None
+    };
+    if let Some(multiplier) = found {
+        a.set_result(e, f64::from(multiplier));
+    }
+    handled(true)
+}
+
+/// `InterfaceManager::pipBoyMode` (+0x4BC); `InterfaceManager::OpenPipBoy` (`0070F4E0`,
+/// `thiscall`: the manager, 0, the menu) and `ClosePipBoy` (`0070F690`, `thiscall`: the manager, 0).
+const PIP_BOY_MODE: u32 = 0x4bc;
+const OPEN_PIP_BOY: u32 = 0x0070_f4e0;
+const CLOSE_PIP_BOY: u32 = 0x0070_f690;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_TogglePipBoy_Execute.
+/// The Pip-Boy opened on the menu given (0 none, 1002, 1003 or 1023; 0 when not read, as JG does
+/// not test the read) while closed (mode 0), or closed while open (mode 3); the result 1 with an
+/// interface manager whatever its mode. Any other menu: 0, nothing done.
+fn toggle_pip_boy(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    let read = Read::of(e, &a);
+    let tab = read.int(0, 0);
+    a.set_result(e, 0.0);
+    if matches!(tab, 0 | 1002 | 1003 | 1023) {
+        let manager = e.mem.u32(INTERFACE_MANAGER);
+        if manager != 0 {
+            match e.mem.u32(manager + PIP_BOY_MODE) {
+                0 => {
+                    e.call(OPEN_PIP_BOY, &args![manager, 0u32, tab]);
+                }
+                3 => {
+                    e.call(CLOSE_PIP_BOY, &args![manager, 0u32]);
+                }
+                _ => {}
+            }
+            a.set_result(e, 1.0);
+        }
+    }
+    handled(true)
+}
+
+/// The camera shake's strength and time left (`011DFED4`, `011DFED8`), which the game's own
+/// `CameraShake` sets.
+const SHAKE_STRENGTH: u32 = 0x011d_fed4;
+const SHAKE_TIME: u32 = 0x011d_fed8;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_SetCameraShake_Execute.
+/// The camera shake's strength and time written as read; the result 1 (0 for a failed read, which
+/// writes nothing).
+fn set_camera_shake(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if read.ok {
+        e.mem.set_f32(SHAKE_STRENGTH, read.float(0, 0.0));
+        e.mem.set_f32(SHAKE_TIME, read.float(1, 0.0));
         a.set_result(e, 1.0);
     }
     handled(true)
 }
 
-// The addresses and offsets `Cmd_IsCrimeOrEnemy_Execute` reads (JohnnyGuitar's class headers and
-// the exe, checked in FalloutNV.exe 1.4.0.525 and in the 5.28 DLL's own code).
-/// `PlayerCharacter::GetSingleton` (`*011DEA3C`).
-const PLAYER: u32 = 0x011d_ea3c;
-/// The stealing test, `ThisCall<bool>(0x579690, thisObj)`.
+/// The game's push of a 3D tree's rigid bodies (`0062B8D0`, `cdecl`: the node, the velocity, 1).
+const SET_VELOCITY: u32 = 0x0062_b8d0;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_SetVelEx_Execute.
+/// The calling reference's 3D (`Get3D`, 0 without one, passed as JG passes it) given the velocity
+/// read, through a point on the stack; the result 1 (0 for a failed read).
+fn set_vel_ex(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    let read = Read::of(e, &a);
+    if read.ok {
+        let velocity = [read.float(0, 0.0), read.float(1, 0.0), read.float(2, 0.0)];
+        let node = e.vcall(a.this_obj, GET_3D, &args![]).u32();
+        e.with_stack(12, |e, point| {
+            for (i, v) in velocity.into_iter().enumerate() {
+                e.mem.set_f32(point.addr() + 4 * i as u32, v);
+            }
+            e.call(SET_VELOCITY, &args![node, point.addr(), 1u32]);
+        });
+        a.set_result(e, 1.0);
+    }
+    handled(true)
+}
+
+/// The game's own `HighlightBodyPart` and `DeactivateAllHighlights` executes (`005BB570`,
+/// `005BB6C0`), which the two commands hand their arguments to.
+const HIGHLIGHT_BODY_PART: u32 = 0x005b_b570;
+const DEACTIVATE_ALL_HIGHLIGHTS: u32 = 0x005b_b6c0;
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_HighlightBodyPartAlt_Execute.
+/// The game's `HighlightBodyPart` with this call's arguments, its answer returned.
+fn highlight_body_part_alt(e: &mut Engine, w: &[u32]) -> Ret {
+    e.call(HIGHLIGHT_BODY_PART, w)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_DeactivateAllHighlightsAlt_Execute.
+/// The game's `DeactivateAllHighlights` with this call's arguments, its answer returned.
+fn deactivate_all_highlights_alt(e: &mut Engine, w: &[u32]) -> Ret {
+    e.call(DEACTIVATE_ALL_HIGHLIGHTS, w)
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_IsCompassHostile_Execute.
+/// 1 when the player's compass holds the calling reference as a hostile target
+/// ([`compass::hostile_compass_target`]), else 0; echoed `IsCompassHostile >> %.f` in the console.
+fn is_compass_hostile(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    let result = f64::from(u8::from(compass::hostile_compass_target(e, a.this_obj)));
+    a.set_result(e, result);
+    console_echo(e, "IsCompassHostile >> %.f", &args![result]);
+    handled(true)
+}
+
+/// `TESObjectREFR::GetOwner` (`00567790`, `thiscall`); `Actor::StealAlarm` (`008BFA40`,
+/// `thiscall`: the actor, the container, 0, 0, 1, the owner); `BaseExtraList::GetExtraData`
+/// (`00410220`, `thiscall`: the list, the type) on a reference's extra list (+0x44):
+/// `ExtraContainerChanges` (0x15, its `InventoryChanges` +0xC, whose `pItems` +0) and
+/// `ExtraOwnership` (0x21, its owner +0xC); an `ItemChange`'s extra lists (+0) and object (+8).
+const GET_OWNER: u32 = 0x0056_7790;
+const STEAL_ALARM: u32 = 0x008b_fa40;
+const GET_EXTRA_DATA: u32 = 0x0041_0220;
+const REFR_EXTRA: u32 = 0x44;
+const EXTRA_CONTAINER_CHANGES: u32 = 0x15;
+const EXTRA_OWNERSHIP: u32 = 0x21;
+const EXTRA_FIELD: u32 = 0xc;
+const ITEM_EXTRA_LISTS: u32 = 0;
+const ITEM_OBJECT: u32 = 8;
+
+/// The items of a `BSSimpleList` from its first node, up to a node with neither item nor next
+/// (`!iter->IsEmpty()`), empty items included.
+fn simple_list(e: &Engine, first: u32) -> Vec<u32> {
+    let mut items = Vec::new();
+    let mut node = first;
+    let mut walked = 0;
+    while node != 0 && nvse::invref::list_step(e, &mut walked) {
+        let (item, next) = (e.mem.u32(node), e.mem.u32(node + 4));
+        if item == 0 && next == 0 {
+            break;
+        }
+        items.push(item);
+        node = next;
+    }
+    items
+}
+
+/// Whether one of the calling actor's items has an extra list owned by a form of `owner`'s id.
+fn carries_item_of(e: &mut Engine, actor: u32, owner: u32) -> bool {
+    let changes = e
+        .call(
+            GET_EXTRA_DATA,
+            &args![actor + REFR_EXTRA, EXTRA_CONTAINER_CHANGES],
+        )
+        .u32();
+    if changes == 0 {
+        return false;
+    }
+    let inventory = e.mem.u32(changes + EXTRA_FIELD);
+    if inventory == 0 {
+        return false;
+    }
+    let items = e.mem.u32(inventory);
+    if items == 0 {
+        return false;
+    }
+    let owner_id = form_id(e, owner);
+    for entry in simple_list(e, items) {
+        let lists = if entry == 0 {
+            0
+        } else {
+            e.mem.u32(entry + ITEM_EXTRA_LISTS)
+        };
+        if lists == 0 || e.mem.u32(entry + ITEM_OBJECT) == 0 {
+            continue;
+        }
+        for list in simple_list(e, lists) {
+            if list == 0 {
+                continue;
+            }
+            let ownership = e.call(GET_EXTRA_DATA, &args![list, EXTRA_OWNERSHIP]).u32();
+            if ownership == 0 {
+                continue;
+            }
+            let item_owner = e.mem.u32(ownership + EXTRA_FIELD);
+            if item_owner != 0 && form_id(e, item_owner) == owner_id {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
+// Cmd_SendStealingAlarm_Execute.
+/// For a calling actor and a container read: without the item check, the theft alarm for the
+/// container's owner (none included) and the result 1; with it, only when the container has an
+/// owner and one of the actor's items has an extra list owned by that owner (by form id): the alarm
+/// for the owner and 1. Otherwise 0.
+fn send_stealing_alarm(e: &mut Engine, w: &[u32]) -> Ret {
+    let a = CommandArgs::new(w);
+    a.set_result(e, 0.0);
+    if a.this_obj == 0 || !is_actor(e, a.this_obj) {
+        return handled(true);
+    }
+    let read = Read::of(e, &a);
+    let container = read.form(0);
+    if !read.ok || container == 0 {
+        return handled(true);
+    }
+    let owner = e.call(GET_OWNER, &args![container]).u32();
+    if read.int(1, 0) != 0 && (owner == 0 || !carries_item_of(e, a.this_obj, owner)) {
+        return handled(true);
+    }
+    e.call(
+        STEAL_ALARM,
+        &args![a.this_obj, container, 0u32, 0u32, 1u32, owner],
+    );
+    a.set_result(e, 1.0);
+    handled(true)
+}
+
 const IS_STEALING: u32 = 0x0057_9690;
-/// `TESObjectREFR::IsActor` (vtable `+0x100`).
-const IS_ACTOR_SLOT: u32 = 0x100;
-/// `Actor::isTeammate`.
 const IS_TEAMMATE: u32 = 0x18d;
-/// `Actor::isInCombat`.
 const IN_COMBAT: u32 = 0x104;
-/// `Actor::combatTargets` (JohnnyGuitar's name for the actor's `+0x12C`, a `BSSimpleArray` of
-/// actors: its buffer at `+0x04`, its size at `+0x08`).
 const COMBAT_TARGETS: u32 = 0x12c;
-/// `PlayerCharacter::compassTargets` (the player's `+0xD48`, a `BSSimpleList` whose entries hold
-/// the target at `+0` and its hostility at `+4`).
-const COMPASS_TARGETS: u32 = 0xd48;
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
 // Cmd_IsCrimeOrEnemy_Execute.
-/// Whether the calling reference is a crime or an enemy of the player: the stealing test
-/// (`00579690`) answers true and the reference is no actor or no teammate of the player, or the
-/// reference is an actor the player fights (`IsCombatTarget`) or stands hostile on the player's
-/// compass (`IsHostileCompassTarget`); the result 1, and 0 otherwise, echoed
-/// `IsCrimeOrEnemy >> %.f` in the console. A referenceless call answers 0 (JohnnyGuitar would
-/// read through a null pointer).
+/// JAM's crime test: teammate theft is exempt, but a combat or compass enemy still counts.
 fn is_crime_or_enemy(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
-    a.set_result(e, 0.0);
-    let result = if a.this_obj != 0 {
-        let player = e.mem.u32(PLAYER);
-        let stealing = e.call(IS_STEALING, &args![a.this_obj]).bool();
-        let is_actor = e.vcall(a.this_obj, IS_ACTOR_SLOT, &[]).bool();
-        let crime_or_enemy = (stealing && (!is_actor || e.mem.u8(a.this_obj + IS_TEAMMATE) == 0))
-            || (is_actor
-                && (combat_target(e, a.this_obj, player)
-                    || hostile_compass_target(e, a.this_obj, player)));
-        f64::from(crime_or_enemy)
+    let reference = a.this_obj;
+    let result = if reference != 0 {
+        let stealing = e.call(IS_STEALING, &args![reference]).bool();
+        let actor = is_actor(e, reference);
+        f64::from(
+            (stealing && (!actor || e.mem.u8(reference + IS_TEAMMATE) == 0))
+                || (actor
+                    && (combat_target(e, reference, e.mem.u32(PLAYER))
+                        || compass::hostile_compass_target(e, reference))),
+        )
     } else {
         0.0
     };
@@ -143,9 +409,8 @@ fn is_crime_or_enemy(e: &mut Engine, w: &[u32]) -> Ret {
     handled(true)
 }
 
-/// `IsCombatTarget` (JohnnyGuitar's helper): the source is in combat and one of its combat
-/// targets is `to_search`.
-fn combat_target(e: &mut Engine, source: u32, to_search: u32) -> bool {
+/// The actor's combat targets are a BSSimpleArray, valid only during combat.
+fn combat_target(e: &Engine, source: u32, to_search: u32) -> bool {
     if e.mem.u8(source + IN_COMBAT) == 0 {
         return false;
     }
@@ -153,197 +418,76 @@ fn combat_target(e: &mut Engine, source: u32, to_search: u32) -> bool {
     if targets == 0 {
         return false;
     }
-    let mut buffer = e.mem.u32(targets + 0x04);
-    let mut count = e.mem.u32(targets + 0x08);
-    if buffer == 0 {
-        return false;
-    }
-    while count != 0 {
-        if e.mem.u32(buffer) == to_search {
-            return true;
-        }
-        buffer += 4;
-        count -= 1;
-    }
-    false
+    let buffer = e.mem.u32(targets + 4);
+    buffer != 0 && (0..e.mem.u32(targets + 8)).any(|i| e.mem.u32(buffer + 4 * i) == to_search)
 }
-
-/// `IsHostileCompassTarget` (JohnnyGuitar's helper): `to_search` stands hostile among the
-/// player's compass targets.
-fn hostile_compass_target(e: &mut Engine, to_search: u32, player: u32) -> bool {
-    let mut node = e.mem.u32(player + COMPASS_TARGETS);
-    while node != 0 {
-        let entry = e.mem.u32(node);
-        if entry != 0 && e.mem.u8(entry + 4) != 0 && e.mem.u32(entry) == to_search {
-            return true;
-        }
-        node = e.mem.u32(node + 4);
-    }
-    false
-}
-
-// The addresses and offsets `Cmd_SendStealingAlarm_Execute` reads (JohnnyGuitar's class headers
-// and the exe; the extra-data offsets as the engine's translations of the Xbox PDB have them).
-/// `TESObjectREFR::GetOwner` (thiscall on the reference).
-const GET_OWNER: u32 = 0x0056_7790;
-/// `Actor::StealAlarm` (thiscall: the actor, the container, two null words, 1, the owner).
-const ACTOR_STEAL_ALARM: u32 = 0x008b_fa40;
-/// `BaseExtraList::GetExtraData` (thiscall: the list, the extra data's type).
-const EXTRA_GET_BY_TYPE: u32 = 0x0041_0220;
-/// The reference's embedded `ExtraDataList` (as `npc_accuracy` reads it).
-const REFR_EXTRA: u32 = 0x44;
-/// The extra data types: `ExtraContainerChanges`, `ExtraOwnership`.
-const EXTRA_CONTAINER_CHANGES: u32 = 0x15;
-const EXTRA_OWNERSHIP: u32 = 0x21;
-/// `ExtraContainerChanges::pChanges` (the `InventoryChanges`).
-const CHANGES_PCHANGES: u32 = 0x0c;
-/// `InventoryChanges::pListofChanges` (the `ItemChange`s).
-const INV_CHANGES_PITEMS: u32 = 0x00;
-/// `ItemChange::pExtraObjectList` (JohnnyGuitar's `pExtraLists`) and `pContainerObj` (its
-/// `pObject`).
-const ITEM_PEXTRA_LISTS: u32 = 0x00;
-const ITEM_POBJECT: u32 = 0x08;
-/// `ExtraOwnership::pOwner`.
-const OWNERSHIP_POWNER: u32 = 0x0c;
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
-// Cmd_SendStealingAlarm_Execute.
-/// The calling actor raises the stealing alarm on `container` (the result 1). Without the check
-/// flag the alarm goes to the container's owner (null included); with it, JohnnyGuitar walks the
-/// actor's `ExtraContainerChanges` and alarms only when one of its items carries an
-/// `ExtraOwnership` of the container's owner (no owner of the container: nothing, the result 0;
-/// no matching item either). A non-actor reference, no container or a failed read: the result 0.
-fn send_stealing_alarm(e: &mut Engine, w: &[u32]) -> Ret {
+// Cmd_ToggleDisableSaves_Execute.
+/// The calling script's mod (its compile index, below 0xFF) blocks the kinds of save given (all
+/// when not given) while the first integer is above 0, or blocks none otherwise
+/// ([`disabled_saves::toggle`]); the result 1. A script of index 0xFF or a failed read: 0.
+fn toggle_disable_saves(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
-    if a.this_obj == 0 || !e.vcall(a.this_obj, IS_ACTOR_SLOT, &[]).bool() {
+    if a.script == 0 {
+        return handled(true);
+    }
+    let index = (e.mem.u32(a.script + disabled_saves::SCRIPT_MOD_INDEX) >> 24) as u8;
+    if index == 0xff {
         return handled(true);
     }
     let read = Read::of(e, &a);
-    let container = read.form(0);
-    let check_items = read.int(1, 0);
-    if !read.ok || container == 0 {
-        return handled(true);
-    }
-    let owner = e.call(GET_OWNER, &args![container]).u32();
-    if check_items == 0 {
-        e.call(
-            ACTOR_STEAL_ALARM,
-            &args![a.this_obj, container, 0, 0, 1, owner],
-        );
+    if read.ok {
+        let disable = read.int(0, 1) as i32 > 0;
+        disabled_saves::toggle(e, index, disable, read.int(1, disabled_saves::ALL));
         a.set_result(e, 1.0);
-        return handled(true);
-    }
-    if owner == 0 {
-        return handled(true);
-    }
-    let owner_id = crate::systems::form_id(e, owner);
-    let changes = e
-        .call(
-            EXTRA_GET_BY_TYPE,
-            &args![a.this_obj + REFR_EXTRA, EXTRA_CONTAINER_CHANGES],
-        )
-        .u32();
-    if changes == 0 {
-        return handled(true);
-    }
-    let inv_changes = e.mem.u32(changes + CHANGES_PCHANGES);
-    if inv_changes == 0 {
-        return handled(true);
-    }
-    for entry in crate::systems::list_items(e, e.mem.u32(inv_changes + INV_CHANGES_PITEMS)) {
-        if entry == 0 {
-            continue;
-        }
-        let extra_lists = e.mem.u32(entry + ITEM_PEXTRA_LISTS);
-        let object = e.mem.u32(entry + ITEM_POBJECT);
-        if extra_lists == 0 || object == 0 {
-            continue;
-        }
-        for xdl in crate::systems::list_items(e, extra_lists) {
-            if xdl == 0 {
-                continue;
-            }
-            let own = e
-                .call(EXTRA_GET_BY_TYPE, &args![xdl, EXTRA_OWNERSHIP])
-                .u32();
-            if own == 0 {
-                continue;
-            }
-            let powner = e.mem.u32(own + OWNERSHIP_POWNER);
-            if powner != 0 && crate::systems::form_id(e, powner) == owner_id {
-                e.call(
-                    ACTOR_STEAL_ALARM,
-                    &args![a.this_obj, container, 0, 0, 1, owner],
-                );
-                a.set_result(e, 1.0);
-                return handled(true);
-            }
-        }
     }
     handled(true)
 }
 
-// The addresses and offsets `Cmd_TogglePipBoy_Execute` reads (JohnnyGuitar's class headers and
-// the exe; the interface manager's as `fn_utility` has them).
-/// `InterfaceManager::GetSingleton` (`*011D8A80`) and its `pipBoyMode` (+0x4BC).
-const INTERFACE_MANAGER: u32 = 0x011d_8a80;
-const PIP_BOY_MODE: u32 = 0x4bc;
-/// The interface manager's thiscalls for the Pip-Boy (translated in `engine-fallout-interface`):
-/// open or change the page (`ThisCall(manager, 0, tab)`) and close (`ThisCall(manager, 0)`).
-const OPEN_PIP_BOY: u32 = 0x0070_f4e0;
-const CLOSE_PIP_BOY: u32 = 0x0070_f690;
+/// `PlayerCharacter::alwaysRun` (+0x651), `Actor::actorMover` (+0x190),
+/// `PlayerMover::pcMovementFlags` (+0x94) and its run bit (0x200); `ActorMover::ForceMoveMode`
+/// (vtable +0xC, a 16-bit argument).
+const ALWAYS_RUN: u32 = 0x651;
+const ACTOR_MOVER: u32 = 0x190;
+const MOVEMENT_FLAGS: u32 = 0x94;
+const RUN_FLAG: u32 = 0x200;
+const FORCE_MOVE_MODE: u32 = 0xc;
 
 // Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
-// Cmd_TogglePipBoy_Execute.
-/// Opens the Pip-Boy on the read tab (0, the default, when not read or a failed read) with the
-/// manager idle (`pipBoyMode` 0), and closes it with its map open (mode 3); the result 1. Another
-/// tab, or no interface manager, leaves the result 0. No console echo (JohnnyGuitar has none).
-fn toggle_pip_boy(e: &mut Engine, w: &[u32]) -> Ret {
+// Cmd_SetAlwaysRun_Execute.
+/// The player's always-run switch set by the first integer (above 0 on, 0 off; negative or not
+/// read: nothing, the result 0); with a second integer not 0, the mover's movement flags with the
+/// run bit set or cleared forced on it too. The result 1. JG reads through a missing player or
+/// mover, which here does nothing (the result 0).
+fn set_always_run(e: &mut Engine, w: &[u32]) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
     let read = Read::of(e, &a);
-    let tab = read.int(0, 0);
-    if tab != 0 && tab != 1002 && tab != 1003 && tab != 1023 {
+    let always_run = read.int(0, u32::MAX) as i32;
+    let update_movement = read.int(1, 0);
+    let player = e.mem.u32(PLAYER);
+    if always_run <= -1 || player == 0 {
         return handled(true);
     }
-    let manager = e.mem.u32(INTERFACE_MANAGER);
-    if manager == 0 {
-        return handled(true);
-    }
-    let mode = e.mem.u32(manager + PIP_BOY_MODE);
-    if mode == 0 {
-        e.call(OPEN_PIP_BOY, &args![manager, 0, tab]);
-    } else if mode == 3 {
-        e.call(CLOSE_PIP_BOY, &args![manager, 0]);
+    let on = always_run > 0;
+    e.mem.set_u8(player + ALWAYS_RUN, u8::from(on));
+    if update_movement != 0 {
+        let mover = e.mem.u32(player + ACTOR_MOVER);
+        if mover == 0 {
+            return handled(true);
+        }
+        let mut flags = e.mem.u32(mover + MOVEMENT_FLAGS);
+        if on {
+            flags |= RUN_FLAG;
+        } else {
+            flags &= !RUN_FLAG;
+        }
+        e.vcall(mover, FORCE_MOVE_MODE, &args![flags & 0xffff]);
     }
     a.set_result(e, 1.0);
     handled(true)
-}
-
-// The address `Cmd_HighLightBodyPartAlt_Execute` forwards to (JohnnyGuitar's fn_gameplay.cpp):
-/// the game's `HighlightBodyPart` script function (`005BB570`, translated in
-/// `engine-fallout-script`, registered at its address).
-const HIGHLIGHT_BODY_PART: u32 = 0x005b_b570;
-/// The game's `DeactivateAllHighlights` script function (`005BB6C0`, translated in
-/// `engine-fallout-script`, registered at its address).
-const DEACTIVATE_ALL_HIGHLIGHTS: u32 = 0x005b_b6c0;
-
-// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
-// Cmd_HighLightBodyPartAlt_Execute.
-/// A pure forward to the game's `HighlightBodyPart` script function (`005BB570`): the call's eight
-/// words go to it as they are — xNVSE's `COMMAND_ARGS` and the function's `ScriptArgs` are the
-/// same eight words in the same order — and the result is its bool.
-fn highlight_body_part_alt(e: &mut Engine, w: &[u32]) -> Ret {
-    handled(e.call(HIGHLIGHT_BODY_PART, w).bool())
-}
-
-// Translated from JohnnyGuitar NVSE 5.28 (0eaeb5f), JG/functions/fn_gameplay.cpp:
-// Cmd_DeactivateAllHighlightsAlt_Execute.
-/// The same forward to the game's `DeactivateAllHighlights` script function (`005BB6C0`), with the
-/// same eight words and the same bool result.
-fn deactivate_all_highlights_alt(e: &mut Engine, w: &[u32]) -> Ret {
-    handled(e.call(DEACTIVATE_ALL_HIGHLIGHTS, w).bool())
 }
 
 #[cfg(test)]

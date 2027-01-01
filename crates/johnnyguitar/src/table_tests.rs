@@ -103,8 +103,7 @@ fn the_table_is_the_528_releases() {
     }
 }
 
-/// Installed: each slot's record has its names, its parameter count and list, its flags and its
-/// return type; a built command has its execute (and a condition its eval), an unbuilt one none.
+/// Every 5.28 slot, including JAM's IsCrimeOrEnemy, has exactly one registered handler.
 #[test]
 fn installed_the_records_are_written() {
     let e = engine(true);
@@ -117,14 +116,17 @@ fn installed_the_records_are_written() {
         b"GetEdID"
     );
     assert_eq!(nvse::table::return_type(&e, 0x3114), STR);
-    // An unbuilt one: named, no handler (a line calling it fails, as without the DLL).
-    let jump = slot(0x310f).unwrap();
-    let record = nvse::table::record_of(&e, jump.opcode);
-    assert_eq!(
-        nvse::table::guest_text(&e, e.mem.u32(record)),
-        jump.name.as_bytes()
-    );
-    assert_eq!(e.mem.u32(record + 0x18), 0);
+    let mut opcodes: Vec<_> = crate::commands::all().map(|&(op, _, _)| op).collect();
+    opcodes.sort_unstable();
+    assert_eq!(opcodes, (FIRST_OPCODE..=LAST_OPCODE).collect::<Vec<_>>());
+    for slot in &SLOTS {
+        let record = nvse::table::record_of(&e, slot.opcode);
+        assert_eq!(
+            nvse::table::guest_text(&e, e.mem.u32(record)),
+            slot.name.as_bytes()
+        );
+        assert_ne!(e.mem.u32(record + 0x18), 0, "{}", slot.name);
+    }
 }
 
 /// Not installed: no record is written (the opcodes stay xNVSE's empty padding).
