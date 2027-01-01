@@ -15,9 +15,9 @@ import java.util.function.Consumer;
 
 /** Actual files in a mod's Data layer, never dependencies inferred from other files. */
 final class DllWarnings {
-    static final String JOHNNY_GUITAR = "The fixes preset includes editor IDs and JIP LN co-save corrections. Set bJGInstalled=1 in Fallout.ini for additional commands.";
+    static final String JOHNNY_GUITAR = "Set bJGInstalled=1 in Fallout.ini to enable all 375 commands, including those used by JAM and TTW. The fixes preset already includes editor IDs and JIP LN co-save fixes. Custom stats are saved but not shown in the Pip-Boy.";
     static final String SHOWOFF = "40 of 215 commands are implemented. Enabled automatically for TTW. Set bShowOffInstalled=1 or 0 in Fallout.ini to override.";
-    static final String TTW = "Enabled automatically for TTW. Includes the Vault 101 character editor and plugin list. The radio patch isn't implemented.";
+    static final String TTW = "Enabled automatically for TTW. Vault 101 uses the Gene Projector, with the Reflectron as a fallback. The plugin list works. The radio fix and equipped weapon skill check are not implemented.";
     static final String STEWIE = "The fixes preset prevents the Vault 101 Pip-Boy freeze. The plugin itself isn't registered, so TTW still shows a dependency warning.";
 
     private static final String CACHE = "mods.dlls";

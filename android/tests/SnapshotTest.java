@@ -139,8 +139,13 @@ public final class SnapshotTest {
             report.file("Data/NVSE/Plugins/NVTF.dll. ");
             report.file("Data/NVSE/Plugins/ShowOffNVSE.DLL. ");
             report.file("Data/NVSE/Plugins/ttw_nvse.dll");
-            check(report.details().contains("40 of 215") && report.details().contains("Vault 101 character editor")
-                    && report.details().contains("dependency warning"), "Explain partial ShowOff, TTW and Tweaks support");
+            String details = report.details();
+            check(details.contains("375 commands") && details.contains("bJGInstalled=1"),
+                    "Explain how to enable JohnnyGuitar commands");
+            check(details.contains("Gene Projector") && details.contains("Reflectron") && details.contains("radio fix"),
+                    "Explain TTW character creation and the missing radio fix");
+            check(details.contains("40 of 215") && details.contains("dependency warning"),
+                    "Explain partial ShowOff and Tweaks support");
             for (String name : Arrays.asList("nvse_stewie_tweaks.DlL", "NVTF.dll", "Other.dll. ", "JohnnyGuitarNVSE.dll",
                     "ShowOffNVSE.dll", "ttw_nvse.dll", "ROOGNVSE.dll")) {
                 try {

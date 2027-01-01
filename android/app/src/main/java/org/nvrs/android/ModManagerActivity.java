@@ -158,10 +158,10 @@ public final class ModManagerActivity extends Page {
     private void builtInFeaturesSection() {
         // Documentation, not settings: folded so "File priority" stays the first thing in reach.
         section("Built-in engine features", open -> { });
-        label("Some features turn on automatically when Tale of Two Wastelands (TTW) is detected. Other Windows DLL plugins don't load.");
-        feature("xNVSE", "FULL",
+        label("These features run without Windows DLLs. Tale of Two Wastelands (TTW) enables ShowOff and TTW NVSE automatically.");
+        feature("xNVSE 6.4.9", "FULL",
                 "The New Vegas Script Extender runs without a separate loader or DLL.");
-        feature("JIP LN NVSE", "FULL",
+        feature("JIP LN NVSE 57.30", "FULL",
                 "Includes game patches and Lutana commands.");
         feature("UI Organizer (UIO)", "FULL",
                 "Adds supported UI mods to menus and the HUD.");
@@ -171,7 +171,9 @@ public final class ModManagerActivity extends Page {
                 "No 4GB Patcher needed. Leave FalloutNV.exe unchanged.");
         feature("Strip water fix", "FULL",
                 "Skips rendering hidden water beneath the Strip (No LOD Water).");
-        feature("JohnnyGuitar NVSE", "PARTIAL", DllWarnings.JOHNNY_GUITAR);
+        feature("Mod Configuration Menu (MCM) 1.5", "EXPERIMENTAL",
+                "The fixes preset enables all 9 MCM Extensions commands. Install the MCM mod and enable its ESP. Use UIO for StartMenu XML integration.");
+        feature("JohnnyGuitar NVSE 5.28", "PARTIAL", DllWarnings.JOHNNY_GUITAR);
         feature("ShowOff NVSE 1.84", "PARTIAL", DllWarnings.SHOWOFF);
         feature("TTW NVSE (ROOGNVSE)", "PARTIAL", DllWarnings.TTW);
         feature("Stewie's Tweaks compatibility", "PARTIAL", DllWarnings.STEWIE);
