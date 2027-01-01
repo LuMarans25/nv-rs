@@ -56,12 +56,11 @@ const WEAPON_TYPE_ID: u8 = 0x28;
 const REF_BASE: u32 = 0x20;
 const VTBL_TEXTURE_SET: u32 = 0x0103_3d1c;
 
-/// `TESObjectWEAP` (`nvse/GameForms.h`): `textureSwap` (+0x3C, a `TESModelTextureSwap`), `ammo`
-/// (+0xA8, the `BGSAmmoForm`'s form), `weaponFlags1` (+0x100, bit 2 `HasScope`), `kScope`
+/// `TESObjectWEAP` (`nvse/GameForms.h`): `textureSwap` (+0x3C, a `TESModelTextureSwap`),
+/// `weaponFlags1` (+0x100, bit 2 `HasScope`), `kScope`
 /// (+0x1E8, a `TESModel`), the three VATS floats (+0x374, +0x378, +0x37C) and the two flag
 /// bytes (+0x380 `isSilent`, +0x381 `modRequired`).
 const WEAPON_TEXTURE_SWAP: u32 = 0x3c;
-const WEAPON_AMMO: u32 = 0xa8;
 const WEAPON_FLAGS1: u32 = 0x100;
 const WEAPON_HAS_SCOPE: u8 = 4;
 const WEAPON_SCOPE: u32 = 0x1e8;
@@ -73,9 +72,6 @@ const WEAPON_MOD_REQUIRED: u32 = 0x381;
 
 /// `TESModel::strModel` (+4, a `BSString`: the text pointer first).
 const MODEL_PATH: u32 = 4;
-/// `BGSListForm`'s type byte and its list's head node (+0x18, in place: the item first).
-const LIST_FORM_TYPE: u8 = 0x55;
-const LIST_HEAD: u32 = 0x18;
 /// `TESModelTextureSwap::Texture` (0x88 bytes: the texture set, the index, an 0x80-byte name)
 /// and a list node (the item, then the next node).
 const TEXTURE_SIZE: u32 = 0x88;
@@ -92,6 +88,8 @@ const ENTRY_ITEM: u32 = 8;
 const ITEM_HEALTH: u32 = 0x004b_cdb0;
 /// `TESObjectREFR::GetHealth` (`00568AD0`, `thiscall`, `ST0`).
 const REF_HEALTH: u32 = 0x0056_8ad0;
+/// `TESObjectWEAP::GetCurrentAmmo` (thiscall, actor or null for default ammo).
+const GET_CURRENT_AMMO: u32 = 0x0052_5980;
 /// `GetWeaponDPS` (`00645380`, `cdecl`, thirteen words, the float in `ST0`).
 const GET_WEAPON_DPS: u32 = 0x0064_5380;
 /// `PlayerCharacter::GetSingleton` (the pointer at `011DEA3C`), `avOwner` (+0xA4), `baseProcess`
@@ -175,7 +173,7 @@ fn echo_text(e: &mut Engine, format: &str, text: &[u8]) {
 /// the calling reference's: an inventory reference's item (with its extra data, the condition
 /// from its entry's health) or the base of a reference in the world (its health), which must be
 /// a weapon either way. The ammo is the one loaded when the weapon is the player's equipped one
-/// and has no extra data, else the weapon's own (the first of a form list); the player's weapon
+/// and has no extra data, else the default resolved by the engine; the player's weapon
 /// entry is taken away while the figure is worked out and put back after. JohnnyGuitar
 /// dereferences the player's process and an inventory reference's entry unchecked; with none of
 /// them the result stays 0 here.
@@ -238,10 +236,8 @@ fn get_calculated_weapon_dps(e: &mut Engine, w: &[u32]) -> Ret {
         }
     }
     if ammo == 0 {
-        ammo = e.mem.u32(weapon + WEAPON_AMMO);
-        if ammo != 0 && e.mem.u8(ammo + FORM_TYPE) == LIST_FORM_TYPE {
-            ammo = e.mem.u32(ammo + LIST_HEAD);
-        }
+        // Preserve the game's ammo-list selection and JIP's Rock-It Launcher hook.
+        ammo = e.call(GET_CURRENT_AMMO, &args![weapon, 0u32]).u32();
     }
     e.mem.set_u32(process + PROCESS_WEAPON_INFO, 0);
     // A translated call can unwind. Restore the held item before propagating the stop.

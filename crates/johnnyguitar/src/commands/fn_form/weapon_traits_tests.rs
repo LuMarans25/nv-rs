@@ -446,8 +446,8 @@ fn weapon_traits_set_alt_texture_replaces_or_appends() {
 /// GetCalculatedWeaponDPS: the game's figure (`00645380`, here a stand-in that records its
 /// words) for the player's avOwner (+0xA4) with the weapon of the argument at full condition, its
 /// weapon entry taken out of the player's process while it runs and put back after; the ammo is
-/// the loaded one when the process's weapon entry is this weapon, else the weapon's own (the first
-/// of a form list). A calling reference's weapon base is worked at its health. The result is the
+/// the loaded one when the process's weapon entry is this weapon, else the engine's default.
+/// A calling reference's weapon base is worked at its health. The result is the
 /// figure, echoed `%f`; not a weapon: 0, the formula not called.
 #[test]
 fn weapon_traits_dps_calls_the_formula_for_the_player() {
@@ -511,14 +511,25 @@ fn weapon_traits_dps_calls_the_formula_for_the_player() {
     );
     assert_eq!(e.mem.u32(process + 0x114), weapon_entry);
 
+    // No resolver was needed for loaded ammo. Fallback must request the weapon's
+    // default (null actor), not the ammo of whatever else the player holds.
+    e.register_double(GET_CURRENT_AMMO, move |_, a| {
+        assert_eq!(a, &[weapon, 0]);
+        own_ammo.into_ret()
+    });
     let other_entry = e.mem.alloc(0xc);
     e.mem.set_u32(process + 0x114, other_entry);
     call(&mut e, GET_CALCULATED_WEAPON_DPS, &[form_arg(1)]);
     assert_eq!(seen.borrow()[1], (words(own_ammo, 1.0, other_entry), 0));
 
     let list_form = new_form(&mut e, 0x40, 0, 0x55);
-    e.mem.set_u32(list_form + 0x18, listed_ammo);
+    // The engine can select an entry other than the first.
+    e.mem.set_u32(list_form + 0x18, own_ammo);
     e.mem.set_u32(weapon + 0xa8, list_form);
+    e.register_double(GET_CURRENT_AMMO, move |_, a| {
+        assert_eq!(a, &[weapon, 0]);
+        listed_ammo.into_ret()
+    });
     call(&mut e, GET_CALCULATED_WEAPON_DPS, &[form_arg(1)]);
     assert_eq!(seen.borrow()[2], (words(listed_ammo, 1.0, other_entry), 0));
 
@@ -578,6 +589,13 @@ fn weapon_traits_dps_calls_the_formula_for_the_player() {
     assert!(!nvse::invref::for_ref_id(&mut e, 0x0010_0001));
     call_on(&mut e, GET_CALCULATED_WEAPON_DPS, stale, &[]);
     assert_eq!(seen.borrow()[5], (words(loaded_ammo, 0.5, weapon_entry), 0));
+
+    // JIP may explicitly return no ammo for the Rock-It Launcher. Do not retry
+    // with the first list item when the equipped weapon has no loaded ammo.
+    e.mem.set_u32(process + PROCESS_AMMO_INFO, 0);
+    e.register(GET_CURRENT_AMMO, |_, _| 0u32.into_ret());
+    call(&mut e, GET_CALCULATED_WEAPON_DPS, &[form_arg(1)]);
+    assert_eq!(seen.borrow()[6], (words(0, 1.0, weapon_entry), 0));
 
     e.register(GET_WEAPON_DPS, |_, _| panic!("interrupted calculation"));
     assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
