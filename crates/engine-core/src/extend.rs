@@ -36,6 +36,16 @@ const _: () = assert!(
         && ROUTINE_BASE < crate::mem::EXTENDER_CODE.end
 );
 
+/// Per-engine, synchronous handoff from TTW's command to the normal ShowRaceMenu handler.
+/// The interface may defer opening the menu, so carry the presentation in the queued word,
+/// not in a pending global. Only the two full-editor modes (0 and 1) can be tagged.
+#[derive(Default)]
+pub struct GeneProjectorRequest(pub bool);
+
+impl GeneProjectorRequest {
+    pub const TAG: u32 = 0x5454_5700; // "TTW" and the original mode byte
+}
+
 /// xNVSE's `TogglePlayerControlsAlt::DisabledControlsFlags` (`PluginAPI.h`): the bits of
 /// [`Engine::controls_alt`].
 pub mod controls_alt {

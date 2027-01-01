@@ -716,7 +716,9 @@ const PROJECTOR_BARBER: u32 = 0x0107_5aac;
 /// `Terminals\PlasticSurgeryInterface01.NIF`.
 const PROJECTOR_SURGERY: u32 = 0x0107_5a74;
 /// `Terminals\NV_reflectron_UI.NIF`.
-const PROJECTOR_REFLECTRON: u32 = 0x0107_5a4c;
+pub(super) const PROJECTOR_REFLECTRON: u32 = 0x0107_5a4c;
+/// The interactive model, not the animated birth-room prop (which lacks the buttons).
+pub(super) const GENE_PROJECTOR: &[u8] = b"Terminals\\RaceSexInterface01.nif\0";
 /// a one-character string (a space).
 const SPACE_STRING: u32 = 0x0102_0770;
 /// `_selected`.
@@ -1249,8 +1251,20 @@ pub fn race_sex_menu_create(e: &mut Engine, mode: u32) -> u32 {
             }
         }
     }
+    // Both immediate and deferred interface requests arrive here. Never pass the private
+    // presentation tag to the editor, the facial-hair override or the rendered menu.
+    use engine_core::extend::GeneProjectorRequest;
+    let projector = mode & !1 == GeneProjectorRequest::TAG;
+    let mode = if projector { mode & 1 } else { mode };
     // By address: the fixes preset's facial hair row registers over it (overridable.tsv).
     e.call(0x007a_cb60, &args![menu, mode as i32]);
+    if projector {
+        // BSStringT::Set copies the path before the rendered menu loads its geometry.
+        e.with_stack(GENE_PROJECTOR.len() as u32, |e, path| {
+            e.mem.write(path.addr(), GENE_PROJECTOR);
+            e.call(STRING_SET, &args![menu + 0x90, path.addr(), 0u32]);
+        });
+    }
     let setting = e
         .call(RENDERED_MENU_SETTING, &args![RENDERED_MENU_SETTING_OBJECT])
         .u32();
@@ -6987,6 +7001,27 @@ mod tests {
         // The setting is off: no rendered menu.
         assert!(calls(&e, ALLOCATE).iter().all(|c| c[0] != 0x170));
         assert!(calls(&e, ENTER_RENDERED_MENU).is_empty());
+    }
+
+    #[test]
+    fn projector_changes_only_the_model_and_preserves_full_editor_modes() {
+        use engine_core::extend::GeneProjectorRequest;
+        for mode in [0u32, 1] {
+            let (mut e, menu, _) = create_world(1);
+            e.register(TILE_NAME_STRING, |_, _| word(0x5555));
+            let slot = menu.addr() + 0x90;
+            e.register_double(STRING_SET, move |e, a| {
+                if a[0] == slot && a[1] != PROJECTOR_REFLECTRON {
+                    assert!(e.mem.same(a[1], GENE_PROJECTOR));
+                    e.mem.set_u32(slot, 1);
+                }
+                word(0)
+            });
+            e.call(0x007a_c730, &args![GeneProjectorRequest::TAG | mode]);
+            assert_eq!(e.mem.u32(slot), 1);
+            assert_eq!(calls(&e, 0x007a_cb60), vec![vec![menu.addr(), mode]]);
+            assert_eq!(calls(&e, RENDERED_MENU_SET_MODE)[0][1], mode);
+        }
     }
 
     #[test]

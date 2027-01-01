@@ -13,9 +13,8 @@
 //! - `TTW_ShowGeneProjector` (`0x3800`): opens the game's race and sex menu, through the handler
 //!   of the game's own `ShowRaceMenu` ([`commands::install`]). TTW calls it where the player
 //!   chooses face and body (the birth scene's quest stage sets its timer on the next line, so a
-//!   call that failed would stop the scene) and then waits in `MenuMode 1036`. What the real
-//!   plugin changes in that menu for the gene projector is NOT built: it is not in a public
-//!   document.
+//!   call that failed would stop the scene) and then waits in `MenuMode 1036`. Only this command
+//!   requests the Gene Projector model; the editor itself remains New Vegas's.
 //!
 //! Identity: name `ttw_nvse`, version 1 (unknown, a guess), DLL file name `ttw_nvse.dll` (unknown,
 //! the name plus `.dll`), opcode base `0x3800`, listed when installed. The host's switch
@@ -50,9 +49,8 @@ pub struct State {
     pub installed: bool,
     /// The last value `TTW_EnableRadioFix` was given (nothing acts on it).
     pub radio_fix: bool,
-    /// `TTW_ShowGeneProjector` got the handler of the game's `ShowRaceMenu` at [`install`]
-    /// (false: the game's table had no such command, and a call fails).
-    pub gene_projector: bool,
+    /// Original `ShowRaceMenu` handler, absent if the game's table had no such command.
+    pub race_menu_execute: Option<u32>,
 }
 
 /// The host's switch: the plugin answers "installed" (before [`install`]).

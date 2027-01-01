@@ -207,7 +207,7 @@ impl Host {
         if ttw {
             eprintln!(
                 "ttw_nvse: TaleOfTwoWastelands.esm detected; TTW_ShowGeneProjector bound to ShowRaceMenu: {}",
-                engine.ext::<ttw_nvse::State>().gene_projector
+                engine.ext::<ttw_nvse::State>().race_menu_execute.is_some()
             );
             eprintln!(
                 "TTW: {} version {} listed: {}",

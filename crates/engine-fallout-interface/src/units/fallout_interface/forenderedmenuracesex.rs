@@ -172,6 +172,45 @@ fn find_child_by_name(e: &mut Engine, fixed: u32, parent: u32, name: u32) -> u32
     child
 }
 
+const SCREEN: u32 = 0x0107_8a54;
+const BUTTONS_AND_GLOWS: [u32; 8] = [
+    0x0107_8a48,
+    0x0107_8a3c,
+    0x0107_8a30,
+    0x0107_8a24,
+    0x0107_8a18,
+    0x0107_8a0c,
+    0x0107_8a00,
+    0x0107_89f4,
+];
+
+/// The screen is dereferenced below; missing buttons also disable mouse/touch hit testing.
+/// Keep a reference while probing and let NiPointer release a rejected mod replacement.
+fn load_geometry(e: &mut Engine, slot: u32, name: u32, fixed: u32) -> u32 {
+    use super::racesexmenu::{GENE_PROJECTOR, PROJECTOR_REFLECTRON};
+    let loader: u32 = e.global(0x011c_3b3c);
+    let load = |e: &mut Engine, path: u32| {
+        let node = e
+            .call(
+                0x0044_7080,
+                &args![loader, path, 0u32, 1u32, 0u32, 0u32, 0u32],
+            )
+            .u32();
+        assign_pointer(e, slot, node);
+        node
+    };
+    let node = load(e, name);
+    if e.mem.same(name, GENE_PROJECTOR)
+        && (node == 0
+            || std::iter::once(SCREEN)
+                .chain(BUTTONS_AND_GLOWS)
+                .any(|child| find_child_by_name(e, fixed, node, child) == 0))
+    {
+        return load(e, PROJECTOR_REFLECTRON);
+    }
+    node
+}
+
 /// The camera frustum of the player view: the four tangent-scaled edges.
 /// `tan(fov)` is evaluated once per edge, as the game does.
 fn fov_value(e: &mut Engine) -> f32 {
@@ -268,14 +307,7 @@ pub fn forendered_menu_race_sex_initialize(e: &mut Engine, this: Ptr<FORenderedM
             let owner = e.call(0x0096_11e0, &args![me]).u32();
             let menu = e.call(0x00a0_3c90, &args![owner]).u32();
             let name = e.call(0x007f_d640, &args![menu]).u32();
-            let loader: u32 = e.global(0x011c_3b3c);
-            node = e
-                .call(
-                    0x0044_7080,
-                    &args![loader, name, 0u32, 1u32, 0u32, 0u32, 0u32],
-                )
-                .u32();
-            assign_pointer(e, geometry_slot, node);
+            node = load_geometry(e, geometry_slot, name, local(0x118));
             e.call(0x004b_7660, &args![node]);
         } else {
             node = pointer_value(e, geometry_slot);
@@ -283,23 +315,13 @@ pub fn forendered_menu_race_sex_initialize(e: &mut Engine, this: Ptr<FORenderedM
         let scale = setting_float(e, 0x011d_b544);
         e.call(0x0044_0490, &args![node, scale]);
         e.call(0x004d_c540, &args![me, node]);
-        let body = find_child_by_name(e, local(0x118), node, 0x0107_8a54);
+        let body = find_child_by_name(e, local(0x118), node, SCREEN);
         e.call(0x007f_ae70, &args![me, 0u32]);
         e.call(0x0081_0530, &args![me, 0u32]);
         assign_pointer(e, me + 0xfc, 0);
         assign_pointer(e, me + 0x104, 0);
         // The four buttons and their glows, by name.
-        let names = [
-            0x0107_8a48u32,
-            0x0107_8a3c,
-            0x0107_8a30,
-            0x0107_8a24,
-            0x0107_8a18,
-            0x0107_8a0c,
-            0x0107_8a00,
-            0x0107_89f4,
-        ];
-        for (i, name) in names.iter().enumerate() {
+        for (i, name) in BUTTONS_AND_GLOWS.iter().enumerate() {
             let fixed = local(0x114 - 4 * i as u32);
             e.call(FIXED_STRING_CONSTRUCT, &args![fixed, *name]);
             let child = e.vcall(node, 0x9c, &args![fixed]).u32();
@@ -1726,6 +1748,38 @@ mod tests {
         e.register(0x007f_d640, |_, _| ret(0x6400));
         e.register(0x0043_b4a0, |_, a| ret(a[0]));
         e.register(0x00a7_d670, |_, a| ret(a[0]));
+    }
+
+    #[test]
+    fn projector_falls_back_only_for_missing_or_incomplete_geometry() {
+        use super::super::racesexmenu::{GENE_PROJECTOR, PROJECTOR_REFLECTRON};
+        let mut e = scene_engine();
+        let node = node_with_lookup(&mut e);
+        let slot = e.mem.alloc(4);
+        let fixed = e.mem.alloc(4);
+        let path = e.mem.alloc(GENE_PROJECTOR.len() as u32);
+        e.mem.write(path, GENE_PROJECTOR);
+        for missing in [None, Some(0), Some(SCREEN), Some(BUTTONS_AND_GLOWS[7])] {
+            e.register_double(0x0044_7080, move |_, a| {
+                ret(if a[1] == PROJECTOR_REFLECTRON {
+                    0x5555
+                } else if missing == Some(0) {
+                    0
+                } else {
+                    node
+                })
+            });
+            e.register_double(0x0120_0030, move |e, a| {
+                ret(if Some(e.mem.u32(a[1])) == missing {
+                    0
+                } else {
+                    node
+                })
+            });
+            let expected = if missing.is_some() { 0x5555 } else { node };
+            assert_eq!(load_geometry(&mut e, slot, path, fixed), expected);
+            assert_eq!(e.mem.u32(slot), expected);
+        }
     }
 
     #[test]

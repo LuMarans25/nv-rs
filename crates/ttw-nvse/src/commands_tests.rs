@@ -244,7 +244,7 @@ fn show_gene_projector_without_the_games_race_menu_has_no_handler() {
     let mut e = engine(true);
     let record = nvse::table::record_of(&e, SHOW_GENE_PROJECTOR);
     assert_eq!(e.mem.u32(record + 0x18), 0, "no handler");
-    assert!(!e.ext::<crate::State>().gene_projector);
+    assert!(e.ext::<crate::State>().race_menu_execute.is_none());
 }
 
 /// The game's own `ShowRaceMenu` at a script opcode of the stand-in table: its handler counts
@@ -272,6 +272,7 @@ fn engine_with_the_games_race_menu(name: &[u8]) -> Engine {
     record.execute = RACE_MENU_EXECUTE;
     record.write(&mut e, at);
     e.register(RACE_MENU_EXECUTE, |e, _| {
+        assert!(e.ext::<engine_core::extend::GeneProjectorRequest>().0);
         let opened = e.mem.u32(MENU_OPENED);
         e.mem.set_u32(MENU_OPENED, opened + 1);
         Ret {
@@ -290,15 +291,22 @@ fn engine_with_the_games_race_menu(name: &[u8]) -> Engine {
 #[test]
 fn show_gene_projector_opens_the_games_race_menu() {
     let mut e = engine_with_the_games_race_menu(b"ShowRaceMenu");
-    assert!(e.ext::<crate::State>().gene_projector);
+    assert_eq!(
+        e.ext::<crate::State>().race_menu_execute,
+        Some(RACE_MENU_EXECUTE)
+    );
     let record = nvse::table::record_of(&e, SHOW_GENE_PROJECTOR);
-    assert_eq!(e.mem.u32(record + 0x18), RACE_MENU_EXECUTE);
+    assert_eq!(
+        e.mem.u32(record + 0x18),
+        nvse::table::execute_address(SHOW_GENE_PROJECTOR)
+    );
     assert_eq!(e.mem.u32(record + 0x14), RACE_MENU_PARAMS);
     assert_eq!(name_of(&e, SHOW_GENE_PROJECTOR), b"TTW_ShowGeneProjector");
     assert_eq!(e.mem.u32(MENU_OPENED), 0);
     let (ok, _) = call(&mut e, SHOW_GENE_PROJECTOR, &[]);
     assert_eq!(ok, 1);
     assert_eq!(e.mem.u32(MENU_OPENED), 1);
+    assert!(!e.ext::<engine_core::extend::GeneProjectorRequest>().0);
     // The game's own record is untouched.
     let game = nvse::table::record_of(&e, RACE_MENU_OPCODE);
     assert_eq!(e.mem.u32(game + 0x18), RACE_MENU_EXECUTE);

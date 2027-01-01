@@ -1536,7 +1536,11 @@ pub fn script_set_open_state_function(e: &mut Engine, a: ScriptArgs) -> bool {
 /// set and in mode 1 when it is clear. Always succeeds.
 pub fn fn_005cedf0(e: &mut Engine) -> bool {
     if e.global::<u32>(PLAYER) != 0 {
-        let mode = if echo_enabled(e) { 0u32 } else { 1u32 };
+        use engine_core::extend::GeneProjectorRequest;
+        let mut mode = if echo_enabled(e) { 0u32 } else { 1u32 };
+        if std::mem::take(&mut e.ext::<GeneProjectorRequest>().0) {
+            mode |= GeneProjectorRequest::TAG;
+        }
         e.call(CREATE_RACE_SEX_MENU, &args![mode]);
     }
     true

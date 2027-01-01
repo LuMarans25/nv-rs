@@ -48,13 +48,41 @@ fn vault_exit_opcode_calls_the_full_editor() {
     assert_ne!(flag.execute, 0);
     assert_ne!(flag.eval, 0);
     let command = table::Record::read(&e, table::record_of(&e, 0x3800));
-    // Stop at Interface::CreateRaceSexMenu, before the renderer and UI are needed.
+    // Use the real interface queue. A deferred TTW open and an immediate vanilla open
+    // must keep their own presentations, even if they overlap.
+    use engine_core::extend::GeneProjectorRequest;
     const PENDING_MENU_KIND: u32 = 0x011d_8950;
-    e.register(0x0070_5870, |e, args| {
-        assert_eq!(args, &[1]); // Full script editor, not barber or plastic surgery.
-        e.set_global(PENDING_MENU_KIND, 5u32);
-        Ret::default()
+    const PENDING_ARGUMENT: u32 = 0x011d_8960;
+    const COUNTER: u32 = 0x011d_8000;
+    for (address, handler) in engine::units::fallout_interface::interface::funcs() {
+        e.register(address, handler);
+    }
+    e.register(0x0043_d4d0, |_, _| Ret {
+        eax: COUNTER,
+        ..Ret::default()
     });
+    e.set_global(COUNTER, 2u32);
     assert!(e.call(command.execute, &[0; 8]).bool());
     assert_eq!(e.global::<u32>(PENDING_MENU_KIND), 5);
+    assert_eq!(
+        e.global::<u32>(PENDING_ARGUMENT),
+        GeneProjectorRequest::TAG | 1
+    );
+    e.register(0x007a_c730, |_, args| {
+        assert_eq!(args, &[1]);
+        Ret::default()
+    });
+    assert!(e.call(game.execute, &[0; 8]).bool());
+    assert_eq!(
+        e.global::<u32>(PENDING_ARGUMENT),
+        GeneProjectorRequest::TAG | 1
+    );
+    // A failed request (no player) must not affect a subsequent ordinary script.
+    e.set_global(PENDING_MENU_KIND, 0u32);
+    e.set_global(0x011d_ea3c, 0u32);
+    assert!(e.call(command.execute, &[0; 8]).bool());
+    assert_eq!(e.global::<u32>(PENDING_MENU_KIND), 0);
+    e.set_global(0x011d_ea3c, 1u32);
+    assert!(e.call(game.execute, &[0; 8]).bool());
+    assert_eq!(e.global::<u32>(PENDING_ARGUMENT), 1);
 }

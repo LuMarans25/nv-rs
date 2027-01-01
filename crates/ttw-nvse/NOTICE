@@ -29,9 +29,10 @@ What each command is built from:
 - TTW_ShowGeneProjector: TTW's scripts call it where the player chooses face and body (the
   result script of a stage of the quest CG00, which sets `CG00.runTimer` on the next line, and
   the vault exit's script, which then waits in `MenuMode 1036`, the race and sex menu). It is
-  built as the game's own ShowRaceMenu: the same handler and parameter list, so that menu opens.
-  What the real plugin changes in the menu for the gene projector is not in a public document
-  and is NOT built.
+  built around the game's own ShowRaceMenu handler and parameter list. For these requests
+  the New Vegas renderer tries the installed RaceSexInterface01 mesh, falling back to the
+  Reflectron if unavailable or missing controls. This is a compatibility implementation,
+  not a claim of exact parity with the plugin.
 
 Unverified: the DLL file name (ttw_nvse.dll is the plugin's name plus the extension, not read
 from a public document) and the version the plugin hands xNVSE (1 is a guess). The name

@@ -113,30 +113,43 @@ fn race_menu(e: &Engine) -> Option<table::Record> {
         .filter(|record| record.execute != 0)
 }
 
-/// Registers the commands: the table grown to them, `TTW_GetPlugins` and `TTW_EnableRadioFix`
-/// with their handlers, and `TTW_ShowGeneProjector` with the handler and parameter list of the
-/// game's own `ShowRaceMenu`: TTW's scripts call it where the player chooses face and body and
-/// then wait in `MenuMode 1036`, the race and sex menu that command opens. What the real plugin
-/// changes in that menu for the gene projector is not in a public document and is not built.
+/// Preserve the game's player check, console mode and return value. Restore the request
+/// even when no player exists and the handler never gets as far as creating a menu.
+fn show_gene_projector(e: &mut Engine, words: &[u32]) -> Ret {
+    use engine_core::extend::GeneProjectorRequest;
+    let Some(execute) = e.ext::<State>().race_menu_execute else {
+        return Ret::default();
+    };
+    let previous = std::mem::replace(&mut e.ext::<GeneProjectorRequest>().0, true);
+    let result = e.call(execute, words);
+    e.ext::<GeneProjectorRequest>().0 = previous;
+    result
+}
+
+/// Register TTW's command with the game's `ShowRaceMenu` parameters and a scoped wrapper.
 /// Without the game's command (a table that lacks it) the record has its name alone and a call
 /// fails.
 pub fn install(e: &mut Engine) {
     table::grow_to(e, ENABLE_RADIO_FIX + 1);
     let game = race_menu(e);
+    e.ext::<State>().race_menu_execute = game.as_ref().map(|r| r.execute);
+    let execute = table::execute_address(SHOW_GENE_PROJECTOR);
+    if game.is_some() {
+        e.register(execute, show_gene_projector);
+    }
     let gene_projector = PluginRecord {
         name: crate::COMMAND_NAMES[0],
         short: "",
         needs_ref: false,
         param_count: game.as_ref().map_or(0, |r| r.param_count),
         params: game.as_ref().map_or(0, |r| r.params),
-        execute: game.as_ref().map_or(0, |r| r.execute),
+        execute: if game.is_some() { execute } else { 0 },
         eval: 0,
         flags: 0,
         expression: false,
         returns: Returns::Default,
     };
     table::add_plugin_record(e, SHOW_GENE_PROJECTOR, &gene_projector);
-    e.ext::<State>().gene_projector = game.is_some();
     let built: [(u32, &str, &[Param], AbiFn, Returns); 2] = [
         (
             GET_PLUGINS,
