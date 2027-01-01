@@ -72,10 +72,23 @@ pub struct ModFiles {
     pub written: BTreeMap<Vec<u8>, Vec<u8>>,
     /// Folders made in this run ([`create_directory`]), by the same keys.
     pub folders: BTreeSet<Vec<u8>>,
-    /// A frame's successfully published INIs, by folded name. `written` holds the
-    /// latest bytes, so all script readers see changes before the SAF flush.
     #[cfg(any(target_os = "android", test))]
-    ini_frame: Option<BTreeMap<Vec<u8>, IniWrite>>,
+    ini_frame: Option<IniFrame>,
+}
+
+#[cfg(any(target_os = "android", test))]
+#[derive(Debug, Default)]
+struct IniFrame {
+    // GetINIFloat reads through &Engine under the kernel lock. Keep only small,
+    // successful provider reads; never hold a borrow across a provider call.
+    reads: std::cell::RefCell<BTreeMap<Vec<u8>, Vec<u8>>>,
+    // `written` holds the latest bytes and always wins over a read snapshot.
+    writes: BTreeMap<Vec<u8>, IniWrite>,
+}
+
+#[cfg(any(target_os = "android", test))]
+fn frame_ini(rel: &[u8]) -> bool {
+    remembered(rel) && rel.len() >= 4 && rel[rel.len() - 4..].eq_ignore_ascii_case(b".ini")
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -103,7 +116,7 @@ pub fn with_ini_frame<T>(e: &mut Engine, run: impl FnOnce(&mut Engine) -> T) -> 
         #[cfg(not(target_os = "android"))]
         let enabled = mods.folder.is_some();
         if enabled && mods.ini_frame.is_none() {
-            mods.ini_frame = Some(BTreeMap::new());
+            mods.ini_frame = Some(IniFrame::default());
         } else {
             drop(_lock);
             return run(e);
@@ -113,7 +126,7 @@ pub fn with_ini_frame<T>(e: &mut Engine, run: impl FnOnce(&mut Engine) -> T) -> 
     let result = run(e);
     let _lock = engine_core::real_threads::kernel_guard(e);
     if let Some(frame) = state!(e).mod_files.ini_frame.take() {
-        for (k, file) in frame {
+        for (k, file) in frame.writes {
             if let Err(code) = publish_ini(e, &k, file) {
                 // Android's writeFile also shows its normal player-data warning.
                 println!("mod files: deferred INI write failed (Windows error {code})");
@@ -303,12 +316,30 @@ pub fn read(e: &Engine, name: &[u8]) -> Result<Vec<u8>, u32> {
     assert_locked(e);
     let rel = relative(e, name).map_err(|_| ERROR_FILE_NOT_FOUND)?;
     let mods = &state_ref!(e).mod_files;
-    if let Some(bytes) = mods.written.get(&key(&rel)) {
+    let k = key(&rel);
+    if let Some(bytes) = mods.written.get(&k) {
         return Ok(bytes.clone());
     }
     if let Some(folder) = &mods.folder {
+        #[cfg(any(target_os = "android", test))]
+        let frame = mods.ini_frame.as_ref().filter(|_| frame_ini(&rel));
+        #[cfg(any(target_os = "android", test))]
+        if let Some(frame) = frame {
+            if let Some(bytes) = frame.reads.borrow().get(&k) {
+                return Ok(bytes.clone());
+            }
+        }
         match super::profile_io::read(&kept_path(folder, &rel)) {
-            Ok(bytes) => return Ok(bytes),
+            Ok(bytes) => {
+                #[cfg(any(target_os = "android", test))]
+                if let Some(frame) = frame {
+                    let mut reads = frame.reads.borrow_mut();
+                    if reads.len() < 16 && bytes.len() <= 64 * 1024 {
+                        reads.insert(k, bytes.clone());
+                    }
+                }
+                return Ok(bytes);
+            }
             Err(err) if missing(code_of(&err)) => {}
             Err(err) => return Err(code_of(&err)),
         }
@@ -458,15 +489,16 @@ pub fn write(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     assert_locked(e);
     let rel = writable_as(e, name, false)?;
     #[cfg(any(target_os = "android", test))]
-    let ini_key = (state_ref!(e).mod_files.ini_frame.is_some()
-        && remembered(&rel)
-        && rel.len() >= 4
-        && rel[rel.len() - 4..].eq_ignore_ascii_case(b".ini"))
-    .then(|| key(&rel));
+    let ini_key =
+        (state_ref!(e).mod_files.ini_frame.is_some() && frame_ini(&rel)).then(|| key(&rel));
     #[cfg(any(target_os = "android", test))]
     if let Some(k) = &ini_key {
         let mods = &mut state!(e).mod_files;
-        if let Some(file) = mods.ini_frame.as_mut().and_then(|frame| frame.get_mut(k)) {
+        if let Some(file) = mods
+            .ini_frame
+            .as_mut()
+            .and_then(|frame| frame.writes.get_mut(k))
+        {
             // Validated and published already: avoid repeated SAF directory queries too.
             let current = mods.written.get_mut(k).expect("published INI");
             if current != bytes {
@@ -481,7 +513,8 @@ pub fn write(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     write_rel(e, &rel, bytes)?;
     #[cfg(any(target_os = "android", test))]
     if let (Some(k), Some(frame)) = (ini_key, &mut state!(e).mod_files.ini_frame) {
-        frame.insert(k, IniWrite { rel, dirty: false });
+        frame.reads.get_mut().remove(&k);
+        frame.writes.insert(k, IniWrite { rel, dirty: false });
     }
     Ok(())
 }
@@ -563,12 +596,10 @@ pub fn append(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     // Appends use a provider descriptor directly. Publish earlier writes first
     // and forget this file's batch before the append invalidates its cache.
     #[cfg(any(target_os = "android", test))]
-    if let Some(file) = state!(e)
-        .mod_files
-        .ini_frame
-        .as_mut()
-        .and_then(|frame| frame.remove(&k))
-    {
+    if let Some(file) = state!(e).mod_files.ini_frame.as_mut().and_then(|frame| {
+        frame.reads.get_mut().remove(&k);
+        frame.writes.remove(&k)
+    }) {
         publish_ini(e, &k, file)?;
     }
     let Some(folder) = state_ref!(e).mod_files.folder.clone() else {

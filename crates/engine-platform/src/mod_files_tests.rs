@@ -1221,6 +1221,36 @@ fn a_kept_copy_is_found_whatever_case_the_game_names_it_in() {
 }
 
 #[test]
+fn repeated_profile_reads_share_one_frame_but_not_the_next() {
+    let game = scratch("ini-read-game");
+    let kept = scratch("ini-read-kept");
+    let mut e = engine(&game);
+    set_folder(&mut e, Some(kept.to_path_buf()));
+    let disk = kept.join("JustMods.ini");
+    let path = b"JustMods.ini";
+    with_ini_frame(&mut e, |e| {
+        assert!(seam::read(e, path).is_none());
+        std::fs::write(&disk, b"[UI]\nA=1\nB=2\n").unwrap();
+        assert_eq!(seam::profile_string(e, path, b"UI", b"A").unwrap(), b"1");
+        // A second key must not need another provider open.
+        std::fs::remove_file(&disk).unwrap();
+        assert_eq!(
+            seam::profile_string(e, b"JUSTMODS.INI", b"UI", b"B").unwrap(),
+            b"2"
+        );
+    });
+    std::fs::write(&disk, b"new").unwrap();
+    with_ini_frame(&mut e, |e| {
+        assert_eq!(seam::read(e, path).unwrap(), b"new");
+        assert!(seam::append(e, path, b"!"));
+        assert_eq!(seam::read(e, path).unwrap(), b"new!");
+        assert!(seam::write(e, path, b"replacement"));
+        assert_eq!(seam::read(e, path).unwrap(), b"replacement");
+        assert_eq!(std::fs::read(&disk).unwrap(), b"replacement");
+    });
+}
+
+#[test]
 fn one_frame_coalesces_ini_bursts_but_reads_each_revision() {
     let game = scratch("batch-game");
     let kept = scratch("batch-kept");
