@@ -227,6 +227,8 @@ impl MenuClick {
 pub struct State {
     /// `s_menuStateEventMap`: made for a menu at its first event, never freed.
     pub menu_state: [Option<MenuStateCallbacks>; 36],
+    /// Original JAM Auto INI flags, keyed by quest for the current StartMenu.
+    pub(crate) jam_auto: BTreeMap<u32, (u32, f64)>,
     /// `MenuHandleMouseoverHook`'s `lastMenuID`.
     pub last_mouseover_menu: u32,
     /// `s_menuClickEventMap`.
@@ -250,6 +252,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             menu_state: std::array::from_fn(|_| None),
+            jam_auto: BTreeMap::new(),
             last_mouseover_menu: 0x3ed,
             clicks: std::array::from_fn(|_| MenuClick::default()),
             location_discover: BTreeSet::new(),
@@ -363,6 +366,9 @@ fn menu_state_site(e: &mut Engine, a: &[u32]) -> Option<u32> {
         return Some(0);
     }
     e.mem.set_u8(byte, shown);
+    if id == 0x3f5 && shown == 0 {
+        crate::jam::close(e);
+    }
     let Some(i) = menu_index(id) else {
         return Some(0);
     };

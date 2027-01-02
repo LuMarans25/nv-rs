@@ -477,7 +477,7 @@ fn set_ini_float(e: &mut Engine, w: &[u32]) -> Ret {
         return handled(true);
     };
     if let Some((section, key)) = split_value_name(&name) {
-        set_ini_value(
+        let saved = set_ini_value(
             e,
             &a,
             &path,
@@ -485,6 +485,12 @@ fn set_ini_float(e: &mut Engine, w: &[u32]) -> Ret {
             key,
             &crate::utility::flt_to_str(value),
         );
+        if saved
+            && section.eq_ignore_ascii_case(b"JustMods")
+            && path.eq_ignore_ascii_case(br"data\config\JustMods.ini")
+        {
+            crate::jam::saved(e, a.script, key, value);
+        }
     }
     handled(true)
 }
@@ -498,13 +504,15 @@ fn set_ini_value(
     section: &[u8],
     key: &[u8],
     value: &[u8],
-) {
+) -> bool {
     if !engine_core::mod_files::exists(e, path) {
         make_all_dirs(e, path);
     }
-    if engine_core::mod_files::write_profile_string(e, path, section, key, value).is_ok() {
+    let saved = engine_core::mod_files::write_profile_string(e, path, section, key, value).is_ok();
+    if saved {
         a.set_result(e, 1.0);
     }
+    saved
 }
 
 // Translated from JIP LN NVSE 57.30 (5a30ac4), functions_ln/ln_fn_utility.h:

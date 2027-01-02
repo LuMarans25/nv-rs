@@ -55,6 +55,7 @@ pub mod equip_hooks;
 pub mod game;
 pub mod game_patches;
 pub mod identity;
+mod jam;
 pub mod input;
 pub mod ln_events;
 pub mod main_loop;

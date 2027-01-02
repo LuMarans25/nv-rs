@@ -206,6 +206,69 @@ fn a_value_name_splits_at_its_first_delimiter() {
     assert_eq!(split(b"Main:"), None);
 }
 
+#[test]
+fn jam_switches_update_all_live_menus_but_keep_the_game_mode_reload() {
+    use crate::test_support::SCRIPT;
+    use engine_core::extend::Hook;
+    let mut e = files_setup();
+    e.map(0x011f_3000, 0x1000);
+    e.site(0x00a1_f2f9, &[0x3f5, 1]);
+    let mut slots = Vec::new();
+    for (n, id) in [0x0200_1900, 0x0200_8900].into_iter().enumerate() {
+        let quest = FORMS + 0x5000 + n as u32 * 0x1000;
+        let script = if n == 0 { SCRIPT } else { quest + 0x100 };
+        let events = quest + 0x200;
+        form(&mut e, quest, 0x47, id);
+        in_form_map(&mut e, quest, id, n as u32 + 8);
+        e.mem.set_u32(quest, REF_VT + 0x200);
+        e.mem.set_u32(quest + 0x1c, script);
+        e.mem.set_u32(quest + 0x5c, events);
+        e.mem.set_u32(script + 0xc, id + 1);
+        e.mem.set_u32(script + 0x10, MOD_INFO);
+        let mut info_node = script + 0x4c;
+        e.mem.set_u32(events + 0xc, events + 0x40);
+        for (i, name) in [b"iControllerMode".as_slice(), b"iAutoINI"]
+            .into_iter()
+            .enumerate()
+        {
+            let info = quest + 0x300 + i as u32 * 0x100;
+            let var = info + 0x60;
+            let node = events + 0x40 + i as u32 * 8;
+            e.mem.set_u32(info_node, info);
+            e.mem.set_u32(info, i as u32 + 1);
+            string(&mut e, info + 0x18, Some(name));
+            e.mem.set_u32(node, var);
+            e.mem.set_u32(var, i as u32 + 1);
+            if i == 0 {
+                e.mem.set_u32(info_node + 4, events + 0x80);
+                info_node = events + 0x80;
+                e.mem.set_u32(node + 4, node + 8);
+            }
+            slots.push(var + 8);
+        }
+    }
+    let save = |e: &mut Engine, key: &[u8], value| {
+        assert_eq!(
+            res_of(e, 0x227c, &[s(key), z(value), s(b"JustMods.ini")]),
+            1.0
+        );
+    };
+    let values = |e: &Engine| slots.iter().map(|&v| e.mem.f64(v)).collect::<Vec<_>>();
+    save(&mut e, b"JustMods:iControllerMode", 1.0);
+    assert_eq!(values(&e), [0.; 4], "unrelated plugin");
+    loaded_mod(&mut e, 2, MOD_INFO, b"JustAssortedMods.esp");
+    save(&mut e, b"JustMods:iControllerMode", 1.0);
+    assert_eq!(values(&e), [1., 0., 1., 0.]);
+    for v in [1., 0., 1.] {
+        save(&mut e, b"JustMods:iAutoINI", v);
+        assert_eq!(values(&e), [1., v, 1., v]);
+        assert_eq!(e.hook_users(Hook::MenuState), 1);
+    }
+    e.site(0x00a1_c573, &[0x3f5, 0]);
+    assert_eq!(values(&e), [1., 0., 1., 0.]);
+    assert_eq!(e.hook_users(Hook::MenuState), 0);
+}
+
 /// Floats and texts written and read back; the file's folders made first; a value cut to the
 /// buffer's size; nothing for a missing key.
 #[test]
