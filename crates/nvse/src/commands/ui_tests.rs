@@ -276,6 +276,29 @@ fn the_old_lookup_walks_the_children_out_of_order() {
     assert_eq!(get(&mut e, 0x161f, "HUDMainMenu/:1/val"), -999.0);
 }
 
+#[test]
+fn jam_weapon_wheel_labels_only_change_in_its_menu() {
+    let mut e = setup();
+    let start = menu(&mut e, 0x3f5, "StartMenu", &[]);
+    let mcm = tile(&mut e, start, "MCM", &[], &[("string", "old")]);
+    let file = DATA + 0x7000;
+    e.mem.set_u32(SCRIPT + 0x10, file);
+    e.mem.set_u32(SCRIPT + 0xc, 0x0600_6901);
+    for (plugin, expected) in [
+        ("Other.esp", "Just Weapon Hweel"),
+        ("JustAssortedMods.esp", "Just Weapon Wheel"),
+    ] {
+        e.mem.write(file + 0x20, plugin.as_bytes());
+        call(
+            &mut e,
+            0x14e2,
+            0,
+            &[s("StartMenu/MCM/string"), s("Just Weapon Hweel")],
+        );
+        assert_eq!(set(), [(mcm, 0x1002, expected.to_string())]);
+    }
+}
+
 /// The setters: `SetUIFloat`, `SetUIString`, `SetUIStringEx` (a formatted string) on the trait's
 /// tile, propagating; nothing without the trait. The `Alt` forms and `ModUIFloat` answer 1 when
 /// they set it.

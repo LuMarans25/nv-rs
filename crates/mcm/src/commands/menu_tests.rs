@@ -178,6 +178,29 @@ fn float_mass_descends_across_submenus_and_skips_reversed_ranges() {
 }
 
 #[test]
+fn jam_weapon_wheel_help_text_keeps_identifiers_intact() {
+    let mut e = panel();
+    let file = DATA + 0x7000;
+    e.mem.set_u32(SCRIPT + 0x10, file);
+    e.mem.set_u32(SCRIPT + 0xc, 0x0500_6904);
+    e.mem.write(file + 0x20, b"JustAssortedMods.esp\0");
+    call(
+        &mut e,
+        SET_MCM_STRING,
+        &[
+            int(0),
+            int(0),
+            s(b"string"),
+            s(b"Open Weapon Hweel or close Weapon Hweel. JustWeaponHweelForms"),
+        ],
+    );
+    assert_eq!(
+        guest_text(&e, MCM + 0x100),
+        b"Open Weapon Wheel or close Weapon Wheel. JustWeaponHweelForms"
+    );
+}
+
+#[test]
 fn format_arguments_follow_the_setting_for_single_and_mass_writes() {
     let mut e = panel();
     let list = tile(&mut e, MCM, "MCM_List");

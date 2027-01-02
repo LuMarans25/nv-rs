@@ -498,8 +498,12 @@ fn get_set_ui_value(e: &mut Engine, w: &[u32], action: Action) -> Ret {
     let a = CommandArgs::new(w);
     a.set_result(e, 0.0);
     let (ok, component, num, text) = if action == Action::SetFormattedString {
-        let f: Formatted = format_string_args_at(e, &a, 1, 22);
-        (f.ok, arg_text(&f.leading, 0), 0.0, f.text)
+        let mut f: Formatted = format_string_args_at(e, &a, 1, 22);
+        let path = arg_text(&f.leading, 0);
+        if f.ok && path.starts_with(b"StartMenu/MCM/") {
+            jam_menu_text(e, a.script, &mut f.text);
+        }
+        (f.ok, path, 0.0, f.text)
     } else {
         let read = Read::of(e, &a);
         // The second argument is a string for SetUIString, a float for the others.
@@ -551,6 +555,23 @@ fn set_ui_string(e: &mut Engine, w: &[u32]) -> Ret {
 
 fn set_ui_string_ex(e: &mut Engine, w: &[u32]) -> Ret {
     get_set_ui_value(e, w, Action::SetFormattedString)
+}
+
+/// JAM uses both SetUIStringEx and SetMCMString for Weapon Wheel labels.
+/// Fix display text only, never editor IDs, paths or the player's plugin.
+pub fn jam_menu_text(e: &Engine, script: u32, text: &mut [u8]) {
+    if script == 0
+        || !matches!(e.mem.u32(script + 0xc) & 0x00ff_ffff, 0x6901 | 0x6904)
+        || !text.windows(5).any(|s| s == b"Hweel")
+        || !crate::errors::mod_name(e, script).eq_ignore_ascii_case(b"JustAssortedMods.esp")
+    {
+        return;
+    }
+    for i in 1..text.len().saturating_sub(4) {
+        if text[i - 1] == b' ' && &text[i..i + 5] == b"Hweel" {
+            text[i..i + 5].copy_from_slice(b"Wheel");
+        }
+    }
 }
 
 /// The `Alt` commands' and `GetUIFloatInherited`'s path buffer (`char component[0x200]`): a

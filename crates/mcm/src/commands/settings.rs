@@ -78,7 +78,10 @@ pub(super) fn set<const MASS: bool, const TEXT: bool>(e: &mut Engine, w: &[u32])
     args.set_result(e, 0.0);
     let pos = if MASS { 4 } else { 3 };
     let (input, label) = if TEXT {
-        let fmt = format_string_args_at(e, &args, pos as u32, pos as u32 + 21);
+        let mut fmt = format_string_args_at(e, &args, pos as u32, pos as u32 + 21);
+        if fmt.ok {
+            nvse::commands::ui::jam_menu_text(e, args.script, &mut fmt.text);
+        }
         (
             Read {
                 ok: fmt.ok,
