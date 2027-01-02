@@ -1450,6 +1450,10 @@ impl Default for ScriptTables {
 #[derive(Default)]
 pub struct PartLockBeforeFaceGen;
 
+/// Opt MCM's custom input tile into the normal vertical gamepad repeat timer.
+#[derive(Default)]
+pub struct McmControllerScroll;
+
 /// The pad sticks' dead zones as FalloutNV.exe's code reads them.
 ///
 /// JIP LN NVSE's `SetDeadZoneLS` and `SetDeadZoneRS` (`functions_ln/ln_fn_gamepad.h` (JIP LN

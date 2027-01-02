@@ -70,6 +70,7 @@ nv-rs Fixes	bJIPGamePatches	NV_JIP_GAME_PATCHES	1	JIP game patches: JIP LN NVSE'
 nv-rs Fixes	bJGEditorIDs	NV_JG_EDITOR_IDS	1	JohnnyGuitar's editor ids (JohnnyGuitar NVSE's, which VNV installs): every form keeps the editor id its record gives it, so the console, script runner files and scripts compiled from text find forms such as PlayerRef or Caps001 by name.
 nv-rs Fixes	bJGInstalled	NV_JG_INSTALLED	0	JohnnyGuitar NVSE built in, for testing (OFF in every preset until mods that need it are proven in the game): mods that check for JohnnyGuitar (ISControl and others) find version 5.28, with the commands built so far; its editor ids come with it.
 nv-rs Fixes	bMCMInstalled	NV_MCM_INSTALLED	1	Native MCM 1.5 commands (on in the fixes preset). Requires your own Mod Configuration Menu installation and StartMenu XML integration.
+nv-rs Fixes	bMCMControllerScroll	NV_MCM_CONTROLLER_SCROLL	1	Hold D-pad or left stick up/down to scroll through MCM at the normal menu rate (on in the fixes preset).
 nv-rs Fixes	bMCMControllerHotkeys	NV_MCM_CONTROLLER_HOTKEYS	1	Controller bindings for MCM 1.5 keyboard hotkeys (on in the fixes preset). Requires MCM and JIP LN. B cancels, Back clears.
 nv-rs Fixes	bShowOffInstalled	NV_SHOWOFF_INSTALLED	0	ShowOff NVSE 1.84 with 40 commands implemented. Automatic for Tale of Two Wastelands, off otherwise. Uncomment to override.
 nv-rs Fixes	bUIO	NV_UIO	1	UI Organizer built in (on in the fixes preset): UI mods' HUD and menu additions (the lists they put in the uio folder) are put into the menus, as with the UIO plugin.

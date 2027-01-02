@@ -49,6 +49,7 @@ pub static FIXES: &[Fix] = &[
     JG_INSTALLED,
     MCM_INSTALLED,
     MCM_CONTROLLER_HOTKEYS,
+    MCM_CONTROLLER_SCROLL,
     SHOWOFF_INSTALLED,
     UIO,
     SCRIPT_ERROR_GUARD,
@@ -724,6 +725,16 @@ fn install_jg_installed(e: &mut Engine) {
     johnnyguitar::set_answers_installed(e, true);
 }
 
+pub const MCM_CONTROLLER_SCROLL: Fix = Fix {
+    name: "MCM controller scrolling",
+    env: "NV_MCM_CONTROLLER_SCROLL",
+    addresses: &[],
+    summary: "Repeat held D-pad and left-stick up/down in MCM at the normal menu rate",
+    install: |e| {
+        e.ext_free::<engine_core::extend::McmControllerScroll>();
+    },
+};
+
 pub const MCM_CONTROLLER_HOTKEYS: Fix = Fix {
     name: "MCM controller hotkeys (experimental)",
     env: "NV_MCM_CONTROLLER_HOTKEYS",
@@ -784,6 +795,7 @@ const NO_ADDRESS: &[&str] = &[
     JG_INSTALLED.name,
     MCM_INSTALLED.name,
     MCM_CONTROLLER_HOTKEYS.name,
+    MCM_CONTROLLER_SCROLL.name,
     SHOWOFF_INSTALLED.name,
     UIO.name,
     SCRIPT_ERROR_GUARD.name,
@@ -3479,6 +3491,23 @@ bJGEditorIDs=0
         assert!(!fixes.is_on(&JG_INSTALLED));
         let on = Choice::from_parts(None, env_of(&[("NV_JG_INSTALLED", "1")])).unwrap();
         assert!(on.is_on(&JG_INSTALLED));
+    }
+
+    #[test]
+    fn mcm_scroll_follows_the_preset_and_ini_override() {
+        assert!(!Choice::vanilla().is_on(&MCM_CONTROLLER_SCROLL));
+        for (text, expected) in [
+            ("", true),
+            ("[nv-rs Fixes]\nbMCMControllerScroll=0\n", false),
+        ] {
+            let mut e = Engine::new();
+            install(&mut e, &with_ini(None, text, &[]));
+            assert_eq!(
+                e.ext_get::<engine_core::extend::McmControllerScroll>()
+                    .is_some(),
+                expected
+            );
+        }
     }
 
     #[test]

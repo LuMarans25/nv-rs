@@ -3871,6 +3871,20 @@ pub fn fn_0070f690(e: &mut Engine, this: Ptr<InterfaceManager>, callback: u32) {
     }
 }
 
+fn mcm_controller_scroll(e: &Engine, tile: u32) -> bool {
+    if e.ext_get::<engine_core::extend::McmControllerScroll>()
+        .is_none()
+    {
+        return false;
+    }
+    let name = e.mem.u32(tile + 0x20); // Tile::xName.data
+    name != 0
+        && b"MCM_Input\0"
+            .iter()
+            .enumerate()
+            .all(|(i, byte)| e.mem.u8(name + i as u32).eq_ignore_ascii_case(byte))
+}
+
 // Translated from 0070f6e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `InterfaceManager::DoGamepadEvent` (Xbox PDB): handles one gamepad event
 /// (`event` 0 reads the top one with `GetTopGamepadButton`). The menus are
@@ -3926,6 +3940,11 @@ pub fn interface_manager_do_gamepad_event(e: &mut Engine, this: Ptr<InterfaceMan
         if over != 0 {
             flag_a = e.call(TILE_IS_TRUE, &args![over, 0xfcfu32]).u8();
             flag_b = e.call(TILE_IS_TRUE, &args![over, 0xfd0u32]).u8();
+            // MCM 1.5 routes xup/xdown to child clicks but omits repeatvertical.
+            // Only opt its focus tile in; leave horizontal setting changes single-step.
+            if event == 0 && flag_a == 0 && mcm_controller_scroll(e, over) {
+                flag_a = 1;
+            }
         }
         if event == 0 {
             // The exe's frame of `0070f6e0` (`SUB ESP,0x74` under the exception record, then the
@@ -10368,6 +10387,46 @@ mod tests {
                 ..Ret::default()
             }
         });
+    }
+
+    #[test]
+    fn mcm_input_uses_vertical_repeat_only_with_the_fix() {
+        for (enabled, name, direction, repeats) in [
+            (true, "MCM_Input", 1, true),
+            (true, "MCM_Input", 2, true),
+            (true, "MCM_Input", 3, false),
+            (true, "MCM_InputOther", 2, false),
+            (false, "MCM_Input", 2, false),
+        ] {
+            let (mut e, m, _) = gamepad_world();
+            if enabled {
+                e.ext_free::<engine_core::extend::McmControllerScroll>();
+            }
+            let tile = e.mem.alloc(0x40);
+            e.mem.set_u32(tile + 0x20, tile + 0x30);
+            e.mem.set_cstr(tile + 0x30, name.as_bytes());
+            menu_list(&mut e, m, &[]);
+            returns(&mut e, GET_MOUSE_OVER_TARGET, tile);
+            returns(&mut e, TILE_GET_MENU, 0);
+            returns(&mut e, TILE_IS_TRUE, 0);
+            returns(&mut e, MENU_MANAGER_INSTANCE, 0x2000_2000);
+            returns(&mut e, GET_FRONTMOST_MENU, 0x7d00);
+            returns(&mut e, DO_GAMEPAD, 1);
+            let delay = float_cell(&mut e, 250.0);
+            returns(&mut e, FLOAT_HOLDER_GET, delay);
+            button_states(&mut e, &[(direction, 2)]);
+            interface_manager_do_gamepad_event(&mut e, m, 0);
+            assert_eq!(
+                e.get(m, InterfaceManager::uGamepadRepeatStartTime),
+                if repeats { 1250 } else { 2000 }
+            );
+            button_states(&mut e, &[(direction, 0)]);
+            returns(&mut e, FADE_CLOCK_READ, 1250);
+            interface_manager_do_gamepad_event(&mut e, m, 0);
+            let events = calls(&e, DO_GAMEPAD);
+            assert_eq!(events[0][2], direction);
+            assert_eq!(events[1][2], if repeats { direction } else { 0 });
+        }
     }
 
     #[test]
