@@ -407,6 +407,9 @@ pub(crate) fn form_representation(e: &mut Engine, form: u32) -> Vec<u8> {
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Utilities.cpp: GetDXDescription.
 fn dx_description(e: &Engine, keycode: u32) -> Vec<u8> {
+    if let Some(name) = crate::pad_hotkeys::name(e, keycode) {
+        return name.to_vec();
+    }
     let control = |e: &Engine, at: u32| -> Option<Vec<u8>> {
         let c = e.mem.u32(at);
         (c != 0).then(|| text_at(e, e.mem.u32(c + 4)))

@@ -287,7 +287,11 @@ pub(crate) fn set_input_handler(
     }
     let key = key as u32;
     if on_key {
-        if !VALID_KEY_CODE.get(key as usize).copied().unwrap_or(false) {
+        // MCM's virtual pad keys occupy otherwise unused scan codes.
+        // They are valid for script callbacks, not physical keyboard bindings.
+        if !VALID_KEY_CODE.get(key as usize).copied().unwrap_or(false)
+            && nvse::pad_hotkeys::name(e, key).is_none()
+        {
             return false;
         }
     } else if key > 27 {

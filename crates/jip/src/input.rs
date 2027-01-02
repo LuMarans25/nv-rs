@@ -412,11 +412,15 @@ fn hook_xinput_get_state(e: &mut Engine, a: &[u32]) -> Ret {
     let ready = (result | u32::from(e.mem.u8(CONTROLLER_OFF))) == 0;
     slot(e).ready.store(ready, Relaxed);
     if ready {
-        let w = Pad::read(e, out).words();
+        let raw = Pad::read(e, out);
+        nvse::pad_hotkeys::poll(e, true, raw.buttons, raw.left_trigger, raw.right_trigger);
+        let w = raw.words();
         let s = slot(e);
         s.pad[0].store(w[0], Relaxed);
         s.pad[1].store(w[1], Relaxed);
         apply_mods(e, out);
+    } else {
+        nvse::pad_hotkeys::poll(e, false, 0, 0, 0);
     }
     Ret {
         eax: result,

@@ -363,6 +363,49 @@ fn menu_keys_respect_the_size_caps_row() {
 /// The readers over the hook's states: `IsKeyPressed` and `IsControlPressed` (also as
 /// conditions), the counts, the n-th key and button, the array of keys down.
 #[test]
+fn pad_hotkey_capture_waits_for_release_and_keeps_keyboard_priority() {
+    use crate::pad_hotkeys as pad;
+    let mut e = setup();
+    pad::install(&mut e);
+    assert!(!pad::prompt(&e, SCRIPT, 1, true), "no controller");
+    let read = |e: &mut Engine| r(e, GET_KEY_PRESS, &[0]);
+    pad::poll(&e, true, 0, 0, 0);
+    assert!(pad::prompt(&e, SCRIPT, 1, true));
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0x2000, 0, 0);
+    assert_eq!(read(&mut e), -1.0, "B belongs to MCM cancel");
+    pad::prompt(&e, SCRIPT, 1, false);
+    pad::poll(&e, true, 0x1000, 0, 0);
+    assert_eq!(read(&mut e), -1.0);
+    pad::prompt(&e, SCRIPT, 1, true);
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0, 0, 0);
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0x300, 0, 0);
+    assert_eq!(read(&mut e), -1.0, "ambiguous chord");
+    pad::poll(&e, true, 0, 0, 0);
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0x200, 0, 0);
+    assert_eq!(pad::capture(&e, SCRIPT + 8), None);
+    assert_eq!(r(&mut e, GET_KEY_PRESS, &[1]), -1.0);
+    keyboard_read(&mut e, &[0x1e]);
+    assert_eq!(read(&mut e), 30.0);
+    keyboard_read(&mut e, &[]);
+    let key = read(&mut e) as u32;
+    assert_eq!(pad::name(&e, key), Some(&b"Pad RB"[..]));
+    assert_eq!(read(&mut e), -1.0);
+    pad::prompt(&e, SCRIPT, 1, false);
+    assert!(
+        !pad::down(&e, key),
+        "capture press does not fire the new binding"
+    );
+    pad::poll(&e, true, 0, 0, 0);
+    pad::poll(&e, true, 0x200, 0, 0);
+    assert!(pad::down(&e, key));
+    assert_eq!(read(&mut e), -1.0);
+}
+
+#[test]
 fn readers_count_and_find_the_keys_down() {
     let mut e = setup();
     input::state(&mut e).set_key_held_state(0x20, true);

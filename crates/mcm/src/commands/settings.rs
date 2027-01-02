@@ -96,12 +96,43 @@ pub(super) fn set<const MASS: bool, const TEXT: bool>(e: &mut Engine, w: &[u32])
     let low = input.int(1, 0) as i32;
     let high = if MASS { input.int(2, 0) as i32 } else { low };
     let key = input.text(pos - 1);
+    let mut value = input.float(pos, 0.0);
+    if !MASS && !TEXT && group == 0 && low == 0 && nvse::pad_hotkeys::enabled(e) {
+        if key.eq_ignore_ascii_case(b"MCM_PressControl/visible") {
+            controller_prompt(e, args.script, value != 0.0);
+        } else if key.eq_ignore_ascii_case(b"_Value")
+            && value == nvse::pad_hotkeys::CLEAR as f32
+            && nvse::pad_hotkeys::take_clear(e, args.script)
+        {
+            value = 0.0;
+        }
+    }
     visit(e, group, low, high, |e, row| {
         let path = menu_path(group, row, &key);
         match &label {
             Some(text) => menu::write_text(e, &path, text),
-            None => menu::write_number(e, &path, input.float(pos, 0.0)),
+            None => menu::write_number(e, &path, value),
         }
     });
     handled(true)
+}
+
+// Stock 1.5 MCMMainScript and MCMTutorial5X, not another mod's custom picker.
+// Resolve the live label before suppressing the tutorial; leave missing XML alone.
+fn controller_prompt(e: &mut Engine, script: u32, visible: bool) {
+    if script == 0 {
+        return;
+    }
+    let id = e.mem.u32(script + 0xc);
+    if id & 0x00ff_ffff != 0xadd
+        || !nvse::errors::mod_name(e, script)
+            .eq_ignore_ascii_case(b"The Mod Configuration Menu.esp")
+    {
+        return;
+    }
+    let label = b"StartMenu/MCM/MCM_PressControl/string";
+    let show = visible && legacy::value(e, label).is_some();
+    if nvse::pad_hotkeys::prompt(e, script, (id & 0xff00_0000) | 0xb05, show) {
+        menu::write_text(e, label, b"Press a button or key. B: cancel  Back: clear");
+    }
 }

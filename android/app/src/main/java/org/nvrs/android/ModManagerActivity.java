@@ -172,7 +172,7 @@ public final class ModManagerActivity extends Page {
         feature("Strip water fix", "FULL",
                 "Skips rendering hidden water beneath the Strip (No LOD Water).");
         feature("Mod Configuration Menu (MCM) 1.5", "EXPERIMENTAL",
-                "The fixes preset enables all 9 MCM Extensions commands. Install the MCM mod and enable its ESP. Use UIO for StartMenu XML integration.");
+                "The fixes preset enables all 9 MCM Extensions commands. Install the MCM mod and enable its ESP. Use UIO for StartMenu XML integration. Gamepad hotkeys are on by default with the fixes preset and JIP LN. Set bMCMControllerHotkeys=0 under [nv-rs Fixes] in Fallout.ini to disable them.");
         feature("JohnnyGuitar NVSE 5.28", "PARTIAL", DllWarnings.JOHNNY_GUITAR);
         feature("ShowOff NVSE 1.84", "PARTIAL", DllWarnings.SHOWOFF);
         feature("TTW NVSE (ROOGNVSE)", "PARTIAL", DllWarnings.TTW);

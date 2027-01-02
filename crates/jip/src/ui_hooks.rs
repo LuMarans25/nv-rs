@@ -453,7 +453,8 @@ fn map_markers_site(e: &mut Engine, _: &[u32]) -> Option<u32> {
 /// The seams at a message about to be shown (`0x5B46AA`, `0x7E88B6`): a message a script
 /// disabled answers true, shown nothing.
 fn message_disabled_site(e: &mut Engine, a: &[u32]) -> Option<u32> {
-    (form_flags6(e, a[0]) & MESSAGE_DISABLED != 0).then_some(1)
+    (form_flags6(e, a[0]) & MESSAGE_DISABLED != 0 || nvse::pad_hotkeys::replaces_tutorial(e, a[0]))
+        .then_some(1)
 }
 
 // Translated from JIP LN NVSE 57.30 (5a30ac4), internal/hooks.h: AddVATSTargetHook.

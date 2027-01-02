@@ -248,6 +248,28 @@ fn input_handlers() {
     assert!(state(&mut e).keys.contains_key(&0x1e));
 }
 
+#[test]
+fn pad_hotkey_delivers_one_callback_per_edge_only_when_enabled() {
+    let mut e = world(true);
+    let lb = 246;
+    assert!(!handler(&mut e, id::KEY_DOWN, S1, true, 0, lb));
+    nvse::pad_hotkeys::install(&mut e);
+    assert!(!handler(&mut e, id::KEY_DOWN, S1, true, 0, 255));
+    assert!(handler(&mut e, id::KEY_DOWN, S1, true, 0, lb));
+    assert!(handler(&mut e, id::KEY_UP, S2, true, 0, lb));
+    nvse::pad_hotkeys::poll(&e, true, 0, 0, 0);
+    process(&mut e);
+    assert!(calls().is_empty());
+    nvse::pad_hotkeys::poll(&e, true, crate::input::mask::LB, 0, 0);
+    process(&mut e);
+    assert_eq!(calls(), [(S1, 0, vec![lb])]);
+    process(&mut e);
+    assert!(calls().is_empty());
+    nvse::pad_hotkeys::poll(&e, true, 0, 0, 0);
+    process(&mut e);
+    assert_eq!(calls(), [(S2, 0, vec![lb])]);
+}
+
 fn key(e: &mut Engine, k: u32) -> crate::test_support::KeyEdit<'_> {
     crate::test_support::key(e, k)
 }

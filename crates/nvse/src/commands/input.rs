@@ -571,6 +571,7 @@ fn get_key_press(e: &mut Engine, w: &[u32]) -> Ret {
         return handled(true);
     }
     let (mut count, flags) = (read.int(0, 0), read.int(1, 0));
+    let first = count == 0 && flags == 0;
     let s = input::state(e);
     let mut found = None;
     for d in 0..256u32 {
@@ -581,6 +582,9 @@ fn get_key_press(e: &mut Engine, w: &[u32]) -> Ret {
             }
             count = count.wrapping_sub(1);
         }
+    }
+    if found.is_none() && first {
+        found = crate::pad_hotkeys::capture(e, a.script);
     }
     if let Some(d) = found {
         a.set_result(e, f64::from(d));

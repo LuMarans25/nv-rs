@@ -89,6 +89,27 @@ fn read_game(e: &mut Engine) -> u32 {
     e.call(SLOT, &args![0u32, PAD_STATE]).u32()
 }
 
+#[test]
+fn pad_hotkeys_follow_real_polls_without_changing_the_game_or_simulating_keys() {
+    let mut e = world(true);
+    set_forward(0, pad_bytes(mask::BUTTON_X, 30, 31, 0, 0, 0, 0));
+    read_game(&mut e);
+    assert!(!is_key_pressed_raw(&mut e, 249));
+    nvse::pad_hotkeys::install(&mut e);
+    set_forward(0, pad_bytes(mask::BUTTON_X, 30, 31, 0, 0, 0, 0));
+    read_game(&mut e);
+    assert_eq!(e.mem.u16(PAD_STATE + 4), mask::BUTTON_X);
+    assert!(is_key_pressed_raw(&mut e, 249));
+    assert!(is_key_pressed(&mut e, 249, 1));
+    assert!(!is_key_pressed(&mut e, 249, 4));
+    assert!(!is_key_pressed_raw(&mut e, 251));
+    assert!(is_key_pressed_raw(&mut e, 252));
+    set_forward(1167, [0; 16]);
+    read_game(&mut e);
+    assert!(!is_key_pressed_raw(&mut e, 249));
+    assert!(!is_key_pressed_raw(&mut e, 252));
+}
+
 /// Not installed: nothing in front of the forwarding.
 #[test]
 fn no_hook_when_not_installed() {

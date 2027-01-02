@@ -7,7 +7,15 @@ use nvse::table::guest_text;
 
 const ARRAY: u32 = DATA + 0x3000;
 const ROOT: u32 = DATA + 0x4000;
-const KEYS: &[&[u8]] = &[b"_enable", b"_modIndex", b"_modIndex2", b"string", b"width"];
+const KEYS: &[&[u8]] = &[
+    b"_enable",
+    b"_modIndex",
+    b"_modIndex2",
+    b"string",
+    b"width",
+    b"visible",
+    b"_Value",
+];
 
 fn id(key: &[u8]) -> u32 {
     KEYS.iter()
@@ -16,7 +24,7 @@ fn id(key: &[u8]) -> u32 {
 }
 
 fn addr(tile: u32, key: u32) -> u32 {
-    tile + 0x80 + key * 0x14
+    tile + 0x80 + key * 0x10
 }
 
 fn panel() -> Engine {
@@ -82,6 +90,59 @@ fn tile(e: &mut Engine, parent: u32, name: &str) -> u32 {
 }
 
 const MCM: u32 = ROOT + 0x200;
+
+#[test]
+fn pad_hotkey_stock_prompt_routes_only_its_own_script_and_tutorial() {
+    use nvse::pad_hotkeys as pad;
+    let mut e = panel();
+    let prompt = tile(&mut e, MCM, "MCM_PressControl");
+    let file = DATA + 0x7000;
+    let msg = DATA + 0x8000;
+    e.mem.set_u32(SCRIPT + 0xc, 0x0700_0add);
+    e.mem.set_u32(SCRIPT + 0x10, file);
+    e.mem.set_u32(msg + 0xc, 0x0700_0b05);
+    let visible = |e: &mut Engine, n| {
+        call(
+            e,
+            SET_MCM_FLOAT,
+            &[int(0), int(0), s(b"MCM_PressControl/visible"), num(n)],
+        );
+    };
+    let read = |e: &mut Engine| call(e, 0x145a, &[int(0)]).1;
+    pad::install(&mut e);
+    pad::poll(&e, true, 0x1000, 0, 0);
+    e.mem.write(file + 0x20, b"Other.esp\0");
+    visible(&mut e, 1.0);
+    assert!(!pad::replaces_tutorial(&e, msg));
+    e.mem
+        .write(file + 0x20, b"The Mod Configuration Menu.esp\0");
+    visible(&mut e, 1.0);
+    assert!(pad::replaces_tutorial(&e, msg));
+    assert!(guest_text(&e, prompt + 0x100).starts_with(b"Press a button"));
+    assert_eq!(read(&mut e), -1.0, "opening A is ignored");
+    pad::poll(&e, true, 0, 0, 0);
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0x4000, 0, 0);
+    assert_eq!(read(&mut e), 249.0);
+    visible(&mut e, 0.0);
+    assert!(!pad::replaces_tutorial(&e, msg));
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0, 0, 0);
+    visible(&mut e, 1.0);
+    assert_eq!(read(&mut e), -1.0);
+    pad::poll(&e, true, 0x20, 0, 0);
+    let clear = read(&mut e);
+    assert_eq!(clear, 255.0);
+    visible(&mut e, 0.0);
+    for expected in [0.0, 255.0] {
+        call(
+            &mut e,
+            SET_MCM_FLOAT,
+            &[int(0), int(0), s(b"_Value"), num(clear)],
+        );
+        assert_eq!(e.mem.f32(addr(MCM, id(b"_Value")) + 8), expected);
+    }
+}
 
 #[test]
 fn float_roundtrip_root_separator_and_optional_reset() {

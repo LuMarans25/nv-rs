@@ -38,6 +38,8 @@ pub const FILE: &str = "MCM.dll";
 pub struct Mcm {
     /// The host's row switched MCM on ([`set_on`]).
     pub on: bool,
+    /// Controller bridge for the original ESP's keyboard-only capture dialog.
+    pub controller_hotkeys: bool,
     /// [`install`] ran.
     pub installed: bool,
 }
@@ -74,6 +76,9 @@ pub fn install(e: &mut Engine) {
     // The row off, or already installed: nothing goes in, as without the DLL.
     if !e.ext_get::<Mcm>().is_some_and(|m| m.on && !m.installed) {
         return;
+    }
+    if e.ext::<Mcm>().controller_hotkeys && nvse::plugins::listed(e, b"JIP LN NVSE").is_some() {
+        nvse::pad_hotkeys::install(e);
     }
     table::install(e);
     commands::install(e);

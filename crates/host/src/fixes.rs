@@ -48,6 +48,7 @@ pub static FIXES: &[Fix] = &[
     JG_EDITOR_IDS,
     JG_INSTALLED,
     MCM_INSTALLED,
+    MCM_CONTROLLER_HOTKEYS,
     SHOWOFF_INSTALLED,
     UIO,
     SCRIPT_ERROR_GUARD,
@@ -723,6 +724,14 @@ fn install_jg_installed(e: &mut Engine) {
     johnnyguitar::set_answers_installed(e, true);
 }
 
+pub const MCM_CONTROLLER_HOTKEYS: Fix = Fix {
+    name: "MCM controller hotkeys (experimental)",
+    env: "NV_MCM_CONTROLLER_HOTKEYS",
+    addresses: &[],
+    summary: "Accept gamepad buttons in MCM 1.5 keyboard hotkey prompts (requires JIP LN and MCM)",
+    install: |e| e.ext::<mcm::Mcm>().controller_hotkeys = true,
+};
+
 /// The user supplies the ESP and assets. Only the script interface is built in.
 pub const MCM_INSTALLED: Fix = Fix {
     name: "MCM 1.5 commands (for testing)",
@@ -774,6 +783,7 @@ const NO_ADDRESS: &[&str] = &[
     JG_EDITOR_IDS.name,
     JG_INSTALLED.name,
     MCM_INSTALLED.name,
+    MCM_CONTROLLER_HOTKEYS.name,
     SHOWOFF_INSTALLED.name,
     UIO.name,
     SCRIPT_ERROR_GUARD.name,
@@ -3469,6 +3479,43 @@ bJGEditorIDs=0
         assert!(!fixes.is_on(&JG_INSTALLED));
         let on = Choice::from_parts(None, env_of(&[("NV_JG_INSTALLED", "1")])).unwrap();
         assert!(on.is_on(&JG_INSTALLED));
+    }
+
+    #[test]
+    fn mcm_pad_hotkeys_follow_the_preset_and_require_both_plugins() {
+        assert!(!Choice::vanilla().is_on(&MCM_CONTROLLER_HOTKEYS));
+        for (text, expected) in [
+            ("", true),
+            ("[nv-rs Fixes]\nbMCMControllerHotkeys=0\n", false),
+            ("[nv-rs Fixes]\nbMCMControllerHotkeys=1\n", true),
+            ("[nv-rs Fixes]\nbJIPInstalled=0\n", false),
+            ("[nv-rs Fixes]\nbMCMInstalled=0\n", false),
+        ] {
+            let choice = with_ini(None, text, &[]);
+            let mut e = Engine::new();
+            install(&mut e, &choice);
+            e.map(0x0118_e000, 0x9000);
+            nvse::table::install(&mut e);
+            // Supply JIP's listing without installing its platform and game hooks.
+            let listed = e.ext::<jip::Jip>().row_on;
+            nvse::plugins::register(
+                &mut e,
+                nvse::plugins::BuiltIn {
+                    file: "jip_nvse.dll",
+                    name: "JIP LN NVSE",
+                    version: jip::identity::VERSION_INT,
+                    opcode_base: jip::table::FIRST_OPCODE,
+                    listed,
+                    listener: None,
+                    save: None,
+                    load: None,
+                    pre_load: None,
+                    new_game: None,
+                },
+            );
+            mcm::install(&mut e);
+            assert_eq!(nvse::pad_hotkeys::enabled(&e), expected);
+        }
     }
 
     #[test]

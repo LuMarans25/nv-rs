@@ -349,7 +349,14 @@ pub fn publish_key_states(e: &mut Engine) {
 
 /// Key `keycode`'s three states from the lock-free copy ([`KeyStates`]' bits), 0 past the last key.
 pub fn key_states(e: &mut Engine, keycode: u32) -> u8 {
-    e.ext_free::<KeyStates>()
+    // Script-only keys have raw and game state, but no inserted keyboard event.
+    let pad = if crate::pad_hotkeys::down(e, keycode) {
+        3
+    } else {
+        0
+    };
+    pad | e
+        .ext_free::<KeyStates>()
         .bits
         .get(keycode as usize)
         .map_or(0, |b| b.load(std::sync::atomic::Ordering::Relaxed))
