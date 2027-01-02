@@ -1251,6 +1251,36 @@ fn repeated_profile_reads_share_one_frame_but_not_the_next() {
 }
 
 #[test]
+fn hovering_an_unchanged_ini_setting_skips_publication_across_frames() {
+    let game = scratch("hover-game");
+    let kept = scratch("hover-kept");
+    let mut e = engine(&game);
+    set_folder(&mut e, Some(kept.to_path_buf()));
+    let save = |e: &mut Engine, value: &[u8]| {
+        seam::write_profile_string(e, b"JustMods.ini", b"JVS", b"JVSKey", value)
+    };
+    with_ini_frame(&mut e, |e| save(e, b"42").unwrap());
+    // Any actual attempt to replace the file will now fail.
+    let part = kept.join("JustMods.ini.part");
+    std::fs::create_dir(&part).unwrap();
+    for _ in 0..3 {
+        with_ini_frame(&mut e, |e| {
+            save(e, b"42").unwrap();
+            assert!(save(e, b"246").is_err(), "first change must still publish");
+        });
+    }
+    std::fs::remove_dir(part).unwrap();
+    with_ini_frame(&mut e, |e| {
+        save(e, b"42").unwrap();
+        save(e, b"246").unwrap();
+        assert_eq!(
+            std::fs::read(kept.join("JustMods.ini")).unwrap(),
+            seam::read(e, b"JustMods.ini").unwrap()
+        );
+    });
+}
+
+#[test]
 fn one_frame_coalesces_ini_bursts_but_reads_each_revision() {
     let game = scratch("batch-game");
     let kept = scratch("batch-kept");

@@ -483,8 +483,8 @@ pub fn create_directory(e: &mut Engine, name: &[u8]) -> Result<(), u32> {
 /// run's memory. `ERROR_PATH_NOT_FOUND` when its folder exists nowhere, `ERROR_ACCESS_DENIED` for
 /// a folder of that name, a name outside the game's folder or a device, or the port folder's own
 /// error (disk full, access denied): nothing written then, and no `.part` left. During an
-/// Android frame, after a successful first write, further writes to the same ASCII INI
-/// acknowledge the in-memory update. Final publication errors are reported at frame end.
+/// Android frame, skip unchanged revisions of previously published ASCII INIs. After
+/// the first change is published, further changes to that INI are buffered until frame end.
 pub fn write(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     assert_locked(e);
     let rel = writable_as(e, name, false)?;
@@ -494,6 +494,12 @@ pub fn write(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
     #[cfg(any(target_os = "android", test))]
     if let Some(k) = &ini_key {
         let mods = &mut state!(e).mod_files;
+        // JAM re-saves the hovered option every frame. Only trust our own
+        // published bytes, never a read snapshot or a game's fallback copy.
+        // In particular a no-op must not defer the first real change.
+        if mods.written.get(k).is_some_and(|current| current == bytes) {
+            return Ok(());
+        }
         if let Some(file) = mods
             .ini_frame
             .as_mut()
@@ -501,11 +507,9 @@ pub fn write(e: &mut Engine, name: &[u8], bytes: &[u8]) -> Result<(), u32> {
         {
             // Validated and published already: avoid repeated SAF directory queries too.
             let current = mods.written.get_mut(k).expect("published INI");
-            if current != bytes {
-                current.clear();
-                current.extend_from_slice(bytes);
-                file.dirty = true;
-            }
+            current.clear();
+            current.extend_from_slice(bytes);
+            file.dirty = true;
             return Ok(());
         }
     }
